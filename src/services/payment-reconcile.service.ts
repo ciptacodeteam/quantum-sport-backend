@@ -9,7 +9,11 @@ import { lockStaffSlots } from './staff-slot-claim.service'
 import { BadRequestException } from '@/exceptions'
 import { log } from '@/lib/logger'
 import { activateMembershipAfterPayment } from '@/services/membership-activation.service'
-import { midtransService, isPaidStatus } from '@/services/midtrans.service'
+import {
+  midtransProfileFromMeta,
+  midtransService,
+  isPaidStatus,
+} from '@/services/midtrans.service'
 import { xenditService } from '@/services/xendit.service'
 
 type Tx = Prisma.TransactionClient
@@ -768,7 +772,10 @@ export async function isGatewayPaymentCompleted(payment: {
     const orderId = meta.order_id
     if (typeof orderId !== 'string' || !orderId) return false
     try {
-      const remote = await midtransService.getStatus(orderId)
+      const remote = await midtransService.getStatus(
+        orderId,
+        midtransProfileFromMeta(meta),
+      )
       const paid = isPaidStatus(
         String(remote?.transaction_status || ''),
         String(remote?.fraud_status || ''),

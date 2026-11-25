@@ -3,7 +3,6 @@ import {
   paymentDeadline,
   PAYMENT_WINDOW_MINUTES,
 } from '@/lib/booking-time-policy'
-import { env } from '@/env'
 import { BadRequestException, NotFoundException } from '@/exceptions'
 import { validateHook } from '@/helpers/validate-hook'
 import { factory } from '@/lib/create-app'
@@ -11,7 +10,10 @@ import { db } from '@/lib/prisma'
 import { ok } from '@/lib/response'
 import { generateInvoiceNumber } from '@/lib/utils'
 import { requireAuth } from '@/middlewares/auth'
-import { midtransService } from '@/services/midtrans.service'
+import {
+  midtransService,
+  resolveMidtransProfile,
+} from '@/services/midtrans.service'
 import { AWAITING_PAYMENT_SUSPENSION_REASON } from '@/services/membership-activation.service'
 import { zValidator } from '@hono/zod-validator'
 import { PaymentStatus, type Prisma } from '@prisma/client'
@@ -137,11 +139,7 @@ export const membershipCheckoutHandler = factory.createHandlers(
           ReturnType<typeof midtransService.initiateCheckoutPayment>
         > | null = null
         if (paymentMethod.channel) {
-          if (!env.midtrans.serverKey) {
-            throw new BadRequestException(
-              'Payment gateway unavailable. Please try again later (missing API key).',
-            )
-          }
+          const midtransProfile = resolveMidtransProfile({ kind: 'value_pack' })
           const channelCode = paymentMethod.channel || ''
           const useSnap = midtransService.checkoutMode() === 'snap'
           if (
@@ -161,12 +159,13 @@ export const membershipCheckoutHandler = factory.createHandlers(
             const expiryMinutes =
               channelCode === 'CARDS' ? undefined : PAYMENT_WINDOW_MINUTES
             c.var.logger.info(
-              `Creating Midtrans ${useSnap ? 'snap' : 'charge'} channel=${channelCode} amount=${finalTotal}`,
+              `Creating Midtrans ${useSnap ? 'snap' : 'charge'} profile=${midtransProfile} channel=${channelCode} amount=${finalTotal}`,
             )
             paymentInit = await midtransService.initiateCheckoutPayment({
               orderId: invoiceNumber,
               amount: finalTotal,
               channelCode,
+              profile: midtransProfile,
               expiryMinutes,
               tokenId: useSnap ? undefined : validated.cardPayment?.tokenId,
               customer: userDetails ?? undefined,

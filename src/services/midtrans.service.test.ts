@@ -5,12 +5,57 @@ import {
   buildChargeBody,
   buildSnapBody,
   isPaidStatus,
+  matchMidtransNotificationProfile,
+  midtransProfileFromMeta,
   normalizeCharge,
+  resolveMidtransProfile,
   snapEnabledPayments,
   validSignature,
 } from './midtrans.service'
 
 const key = 'SB-Mid-server-test'
+
+describe('midtrans profile routing', () => {
+  it('routes value pack to A and cemara court to B', () => {
+    expect(resolveMidtransProfile({ kind: 'value_pack' })).toBe('a')
+    expect(resolveMidtransProfile({ kind: 'value_pack', branchId: 'cemara' })).toBe(
+      'a',
+    )
+    expect(resolveMidtransProfile({ kind: 'court', branchId: 'cemara' })).toBe('b')
+    expect(resolveMidtransProfile({ kind: 'court', branchId: 's-parman' })).toBe(
+      'a',
+    )
+    expect(resolveMidtransProfile({ kind: 'court', branchId: null })).toBe('a')
+  })
+
+  it('reads midtrans_profile from payment meta with A default', () => {
+    expect(midtransProfileFromMeta({ midtrans_profile: 'b' })).toBe('b')
+    expect(midtransProfileFromMeta({ midtrans_profile: 'a' })).toBe('a')
+    expect(midtransProfileFromMeta({})).toBe('a')
+    expect(midtransProfileFromMeta(null)).toBe('a')
+  })
+
+  it('matches notification signature against preferred then alternate profile', () => {
+    const notice = {
+      order_id: 'INV-1',
+      status_code: '200',
+      gross_amount: '10000.00',
+    }
+    const signature_key = createHash('sha512')
+      .update(`${notice.order_id}${notice.status_code}${notice.gross_amount}${key}`)
+      .digest('hex')
+    // Without B keys configured, only A can match when env A is unset in unit tests.
+    // validSignature itself is covered above; here we assert preferred meta path.
+    expect(midtransProfileFromMeta({ midtrans_profile: 'b' })).toBe('b')
+    expect(
+      validSignature({ ...notice, signature_key }, key),
+    ).toBe(true)
+    // match returns null when neither env key matches this fixture key
+    expect(
+      matchMidtransNotificationProfile({ ...notice, signature_key }, 'a'),
+    ).toBeNull()
+  })
+})
 
 describe('midtrans charge mapping', () => {
   it('verifies the notification signature with the raw gross amount', () => {

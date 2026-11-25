@@ -20,6 +20,23 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
   if (authPath || path === '/branches' || path.startsWith('/branches/'))
     return next()
   let requested = c.req.header('X-Branch-ID')
+  // Snap client-config: branch optional (Value Pack uses ?kind=value_pack / no header).
+  if (path === '/midtrans/client-config') {
+    if (requested && requested !== 'all') {
+      const branch = await db.branch.findFirst({
+        where: { id: requested, isActive: true },
+      })
+      if (!branch)
+        throw new BadRequestException('Cabang tidak aktif atau tidak ditemukan.')
+      c.set('branchId', branch.id)
+      return withBranchContext(
+        { branchId: branch.id, isAdmin: false, isSuperAdmin: false },
+        next,
+      )
+    }
+    c.set('branchId', null)
+    return next()
+  }
   if (isAdmin) {
     const admin = c.get('admin')
     if (!admin?.id) return next() // Authentication middleware handles this case.

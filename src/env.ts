@@ -31,6 +31,12 @@ export const env = {
     merchantId: process.env.MIDTRANS_MERCHANT_ID ?? '',
     serverKey: process.env.MIDTRANS_SERVER_KEY ?? '',
     clientKey: process.env.MIDTRANS_CLIENT_KEY ?? '',
+    /** Second merchant (Cemara court/addons). Empty until ops sets keys. */
+    b: {
+      merchantId: process.env.MIDTRANS_B_MERCHANT_ID ?? '',
+      serverKey: process.env.MIDTRANS_B_SERVER_KEY ?? '',
+      clientKey: process.env.MIDTRANS_B_CLIENT_KEY ?? '',
+    },
     /** `snap` for Midtrans Snap popup; `core` for Core API /v2/charge. */
     checkoutMode: (process.env.MIDTRANS_CHECKOUT_MODE === 'core'
       ? 'core'
