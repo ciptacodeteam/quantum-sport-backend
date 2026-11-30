@@ -583,7 +583,7 @@ model Booking {
  */
 
 model BookingDetail {
-  membershipDebit MembershipSessionDebit?
+  membershipDebits MembershipSessionDebit[]
   id            String @id @default(cuid())
   bookingId     String
   slotId        String // COURT slot
@@ -1110,7 +1110,7 @@ model RecurringBookingOccurrence {
 model MembershipSessionDebit {
   id String @id @default(cuid())
   branchId String
-  detailId String @unique
+  detailId String
   detail BookingDetail @relation(fields: [detailId], references: [id])
   membershipUserId String
   membershipUser MembershipUser @relation(fields: [membershipUserId], references: [id])
@@ -1119,6 +1119,7 @@ model MembershipSessionDebit {
   reversedAt DateTime?
 
   @@index([branchId])
+  @@unique([detailId, membershipUserId])
   @@map("membership_session_debits")
 }
 

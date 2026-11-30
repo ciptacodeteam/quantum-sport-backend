@@ -42,3 +42,42 @@ it('rejects in-house selections at customer checkout and promo endpoints', async
     ).toBe(false)
   }
 })
+
+it('requires an explicit opt-in to spend customer quota in both checkout schemas', async () => {
+  const { checkoutSchema, extendedCheckoutSchema } =
+    await import('./validation')
+  for (const schema of [checkoutSchema, extendedCheckoutSchema]) {
+    expect(schema.parse({ paymentMethodId: 'online' }).useMembership).toBe(
+      false,
+    )
+    expect(
+      schema.parse({ paymentMethodId: 'online', useMembership: true })
+        .useMembership,
+    ).toBe(true)
+  }
+})
+it('rejects customer attempts to create weekly bookings, including direct handler payloads', async () => {
+  const { checkoutSchema, extendedCheckoutSchema, applyPromoCodeSchema } =
+    await import('./validation')
+  const recurringBooking = {
+    mode: 'ROLLING',
+    weekdays: [1],
+    sourceSlotIds: ['slot'],
+  }
+  for (const schema of [
+    checkoutSchema,
+    extendedCheckoutSchema,
+    applyPromoCodeSchema,
+  ]) {
+    expect(
+      schema.safeParse({
+        paymentMethodId: 'online',
+        promoCode: 'PROMO',
+        recurringBooking,
+      }).success,
+    ).toBe(false)
+  }
+  expect(() => assertClientCheckoutAddOnsAllowed({ recurringBooking })).toThrow(
+    'hanya dapat dibuat melalui admin',
+  )
+})

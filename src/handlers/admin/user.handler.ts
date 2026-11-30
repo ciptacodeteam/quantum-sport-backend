@@ -1,3 +1,4 @@
+import { compareMembershipPurchases } from '@/lib/membership-debt-settlement'
 import { membershipAtPurchase } from '@/lib/membership-purchase'
 import { USER_PROFILE_SUBDIR } from '@/config'
 import { BadRequestException, NotFoundException } from '@/exceptions'
@@ -752,9 +753,10 @@ export const getCustomerMembershipDetailsHandler = factory.createHandlers(
       const { sport } = c.req.valid('query')
       // Find active membership for the court category selected by the cashier.
       const now = new Date()
-      const activeMembership = await db.membershipUser.findFirst({
+      const memberships = await db.membershipUser.findMany({
         where: {
           userId: id,
+          invoice: { status: 'PAID' },
           ...(sport ? { membership: { sport } } : {}),
           isExpired: false,
           isSuspended: false,
@@ -765,6 +767,7 @@ export const getCustomerMembershipDetailsHandler = factory.createHandlers(
           endDate: 'asc', // Get the one that expires first
         },
         include: {
+          invoice: { select: { status: true, paidAt: true } },
           membership: {
             select: {
               id: true,
@@ -777,8 +780,14 @@ export const getCustomerMembershipDetailsHandler = factory.createHandlers(
         },
       })
 
+      memberships.sort(compareMembershipPurchases)
+      const activeMembership = memberships[0] ?? null
       return c.json(
         ok({
+          memberships: memberships.map((pack) => {
+            const { invoice, ...wallet } = membershipAtPurchase(pack)
+            return wallet
+          }),
           customer: user.id,
           activeMembership: activeMembership
             ? {

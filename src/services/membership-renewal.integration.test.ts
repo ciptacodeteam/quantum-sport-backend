@@ -5,7 +5,7 @@ import { createRouter } from '@/lib/create-app'
 import { log } from '@/lib/logger'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { db } from '@/lib/prisma'
-import dayjs from '@/lib/club-time'
+import dayjs, { clubNowAsWallDate } from '@/lib/club-time'
 import { withBranchContext } from '@/lib/branch-context'
 import { dateOnly } from '@/lib/recurring-booking'
 import {
@@ -94,7 +94,7 @@ run('paid package renewal against PostgreSQL', () => {
         subtotal: 100,
         total: 100,
         dueDate: future,
-        paidAt: paid ? now : null,
+        paidAt: paid ? new Date() : null,
       },
     })
   }
@@ -108,6 +108,10 @@ run('paid package renewal against PostgreSQL', () => {
     await pack(oldPack, 'PADEL', 1, -2)
     await pack(target, 'PADEL', 10, 10, false, userId, b)
     await pack(tennis, 'TENNIS', 10, -4)
+    await db.invoice.updateMany({
+      where: { membershipUserId: { in: [oldPack, tennis] } },
+      data: { paidAt: dayjs(now).subtract(1, 'day').toDate() },
+    })
     await db.court.create({
       data: { id: courtId, branchId: a, name: prefix, bookingWindowMonths: 1 },
     })
@@ -131,8 +135,8 @@ run('paid package renewal against PostgreSQL', () => {
           courtId,
           branchId: a,
           type: 'COURT',
-          startAt: start,
-          endAt: dayjs(start).add(hours, 'hour').toDate(),
+          startAt: clubNowAsWallDate(start),
+          endAt: clubNowAsWallDate(dayjs(start).add(hours, 'hour').toDate()),
           price: 100,
           isAvailable: false,
         },
@@ -193,6 +197,10 @@ run('paid package renewal against PostgreSQL', () => {
       where: { fromMembershipUser: { userId } },
     })
     await db.invoice.deleteMany({ where: { userId } })
+    await db.payment.deleteMany({
+      where: { paymentMethodId: `${prefix}-cash` },
+    })
+    await db.paymentMethod.deleteMany({ where: { id: `${prefix}-cash` } })
     await db.bookingDetail.deleteMany({ where: { courtId } })
     await db.booking.deleteMany({ where: { userId } })
     await db.slot.deleteMany({ where: { courtId } })
@@ -291,14 +299,14 @@ run('paid package renewal against PostgreSQL', () => {
     ).toBe(0)
     expect(
       (
-        await db.membershipSessionDebit.findUniqueOrThrow({
+        await db.membershipSessionDebit.findFirstOrThrow({
           where: { detailId: `${prefix}-past-detail` },
         })
       ).membershipUserId,
     ).toBe(oldPack)
     expect(
       (
-        await db.membershipSessionDebit.findUniqueOrThrow({
+        await db.membershipSessionDebit.findFirstOrThrow({
           where: { detailId: `${prefix}-future-detail` },
         })
       ).membershipUserId,
@@ -312,8 +320,8 @@ run('paid package renewal against PostgreSQL', () => {
         courtId,
         branchId: a,
         type: 'COURT',
-        startAt: next,
-        endAt: dayjs(next).add(1, 'hour').toDate(),
+        startAt: clubNowAsWallDate(next),
+        endAt: clubNowAsWallDate(dayjs(next).add(1, 'hour').toDate()),
         price: 100,
         isAvailable: true,
       },
@@ -411,6 +419,14 @@ run('paid package renewal against PostgreSQL', () => {
     ).toBe(false)
   })
   it('direct admin purchase settles debt while preserving the chosen start date', async () => {
+    await db.paymentMethod.create({
+      data: {
+        id: `${prefix}-cash`,
+        name: `${prefix}-cash`,
+        isOffline: true,
+        isActive: true,
+      },
+    })
     await pack(`${prefix}-admin-debt`, 'PADEL', 1, -3)
     const product = `${prefix}-admin-product`
     await db.membership.create({
@@ -435,7 +451,12 @@ run('paid package renewal against PostgreSQL', () => {
       app.request('/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, membershipId: product, startDate }),
+        body: JSON.stringify({
+          userId,
+          membershipId: product,
+          startDate,
+          paymentMethodId: `${prefix}-cash`,
+        }),
       }),
     )
     expect(response.status).toBe(201)

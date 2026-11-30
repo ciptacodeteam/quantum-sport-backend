@@ -793,3 +793,173 @@ it('keeps all-hour eligibility for an old pack when the catalogue switches to ha
   })
   expect(response.data).toMatchObject({ status: 'CONFIRMED', total: 0 })
 })
+
+function multiPacks() {
+  tx.$queryRaw = vi.fn()
+  tx.membershipSessionDebit = { create: vi.fn() }
+  tx.bookingDetail.create.mockResolvedValue({ id: 'detail' })
+  tx.membershipUser.findMany.mockResolvedValue([
+    { ...membership, id: 'old', remainingSessions: 1 },
+    { ...membership, id: 'new', remainingSessions: 2 },
+  ])
+  tx.slot.findMany.mockResolvedValue([
+    {
+      id: 'court-slot',
+      branchId: 'cemara',
+      courtId: 'court',
+      price: 600000,
+      discountPrice: 0,
+      startAt: new Date('2030-10-23T08:00:00Z'),
+      endAt: new Date('2030-10-23T11:00:00Z'),
+      court: { sport: 'PADEL' },
+      bookingDetails: [],
+    },
+  ])
+}
+it('combines two selected packages to cover one three-hour slot and records both debit sources', async () => {
+  multiPacks()
+  const response = await checkout({
+    courtSlots: ['court-slot'],
+    membershipCourtSlotIds: ['court-slot'],
+    useMembership: true,
+    membershipUserIds: ['old', 'new'],
+  })
+  expect(response.data).toMatchObject({ paymentStatus: 'PAID', total: 0 })
+  expect(booking).toMatchObject({ membershipSessionsUsed: 3 })
+  expect(
+    tx.membershipSessionDebit.create.mock.calls.map(([args]: any) => args.data),
+  ).toEqual([
+    {
+      branchId: 'cemara',
+      detailId: 'detail',
+      membershipUserId: 'old',
+      sessions: 1,
+    },
+    {
+      branchId: 'cemara',
+      detailId: 'detail',
+      membershipUserId: 'new',
+      sessions: 2,
+    },
+  ])
+  const debits = tx.membershipUser.updateMany.mock.calls.filter(
+    ([args]: any) => args.data.remainingSessions?.decrement,
+  )
+  expect(
+    debits.map(([args]: any) => [
+      args.where.id,
+      args.data.remainingSessions.decrement,
+    ]),
+  ).toEqual([
+    ['old', 1],
+    ['new', 2],
+  ])
+  expect(tx.membershipUser.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        userId: 'customer',
+        id: { in: ['old', 'new'] },
+        invoice: { status: 'PAID' },
+        isExpired: false,
+        isSuspended: false,
+      }),
+    }),
+  )
+  expect(tx.$queryRaw).toHaveBeenCalled()
+  expect(mocks.gateway.charge).not.toHaveBeenCalled()
+})
+it.each(['missing', 'insufficient', 'wrong-hours'])(
+  'rejects an invalid multi-package quote: %s',
+  async (kind) => {
+    multiPacks()
+    if (kind === 'missing')
+      tx.membershipUser.findMany.mockResolvedValue([
+        { ...membership, id: 'old', remainingSessions: 1 },
+      ])
+    if (kind === 'insufficient')
+      tx.membershipUser.findMany.mockResolvedValue([
+        { ...membership, id: 'old', remainingSessions: 1 },
+        { ...membership, id: 'new', remainingSessions: 1 },
+      ])
+    if (kind === 'wrong-hours')
+      tx.membershipUser.findMany.mockResolvedValue([
+        { ...membership, id: 'old', remainingSessions: 1 },
+        {
+          ...membership,
+          id: 'new',
+          remainingSessions: 2,
+          purchasedType: 'AFTER_HOUR',
+        },
+      ])
+    await expect(
+      checkout({
+        courtSlots: ['court-slot'],
+        membershipCourtSlotIds: ['court-slot'],
+        useMembership: true,
+        membershipUserIds: ['old', 'new'],
+      }),
+    ).rejects.toThrow(kind === 'missing' ? 'tidak tersedia' : 'Kuota gabungan')
+    expect(tx.invoice.create).not.toHaveBeenCalled()
+    expect(tx.membershipSessionDebit.create).not.toHaveBeenCalled()
+    expect(mocks.gateway.charge).not.toHaveBeenCalled()
+  },
+)
+it('aborts multi-package checkout when quota is consumed concurrently', async () => {
+  multiPacks()
+  tx.membershipUser.updateMany.mockResolvedValue({ count: 0 })
+  await expect(
+    checkout({
+      courtSlots: ['court-slot'],
+      membershipCourtSlotIds: ['court-slot'],
+      useMembership: true,
+      membershipUserIds: ['old', 'new'],
+    }),
+  ).rejects.toThrow('Value Pack sudah tidak tersedia')
+  expect(tx.invoice.create).not.toHaveBeenCalled()
+  expect(mocks.gateway.charge).not.toHaveBeenCalled()
+})
+it.each([
+  { useMembership: false },
+  { membershipUserId: 'old' },
+  { membershipUserIds: ['old', 'old'] },
+  { membershipCourtSlotIds: undefined },
+])(
+  'rejects contradictory or duplicate multi-package selections %j',
+  async (override) => {
+    await expect(
+      checkout({
+        courtSlots: ['court-slot'],
+        membershipCourtSlotIds: ['court-slot'],
+        useMembership: true,
+        membershipUserIds: ['old', 'new'],
+        ...override,
+      }),
+    ).rejects.toThrow('Pilihan')
+    expect(mocks.db.$transaction).not.toHaveBeenCalled()
+  },
+)
+
+it('does not query, reserve or debit owned packages when a customer never opts in', async () => {
+  const body = extendedCheckoutSchema.parse({
+    courtSlots: ['court-slot'],
+    paymentMethodId: 'qris',
+  })
+  await checkout(body)
+  expect(body.useMembership).toBe(false)
+  expect(tx.membershipUser.findMany).not.toHaveBeenCalled()
+  expect(tx.membershipUser.updateMany).not.toHaveBeenCalled()
+  expect(booking.membershipSessionsUsed).toBe(0)
+  expect(booking.membershipUserId).toBeUndefined()
+  expect(mocks.gateway.charge).toHaveBeenCalled()
+})
+it('rejects automatic membership slot debits without the explicit customer opt-in', async () => {
+  await expect(
+    checkout({
+      courtSlots: ['court-slot'],
+      membershipCourtSlotIds: ['court-slot'],
+      paymentMethodId: 'qris',
+    }),
+  ).rejects.toThrow('Pilihan slot membership tidak valid')
+  expect(tx.membershipUser.findMany).not.toHaveBeenCalled()
+  expect(tx.membershipUser.updateMany).not.toHaveBeenCalled()
+})

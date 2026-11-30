@@ -4,7 +4,7 @@ import { adminCheckoutHandler } from '@/handlers/admin/checkout.handler'
 import { createRouter } from '@/lib/create-app'
 import { log } from '@/lib/logger'
 import { db } from '@/lib/prisma'
-import dayjs from '@/lib/club-time'
+import dayjs, { toClubWallDate } from '@/lib/club-time'
 import { withBranchContext } from '@/lib/branch-context'
 import { dateOnly, dateOnlyKey } from '@/lib/recurring-booking'
 import {
@@ -95,7 +95,7 @@ run('recurring membership reservations against PostgreSQL', () => {
       ),
     )
     const slot = await db.slot.findFirstOrThrow({
-      where: { courtId, startAt: dayjs(`${start} 14:00`).toDate() },
+      where: { courtId, startAt: toClubWallDate(`${start} 14:00`) },
     })
     initialSlot = slot.id
     const booking = await db.booking.create({
@@ -114,9 +114,9 @@ run('recurring membership reservations against PostgreSQL', () => {
     await db.slot.updateMany({
       where: {
         courtId,
-        startAt: dayjs(
+        startAt: toClubWallDate(
           `${dayjs(start).add(7, 'day').format('YYYY-MM-DD')} 14:00`,
-        ).toDate(),
+        ),
       },
       data: { isAvailable: false },
     })
@@ -167,7 +167,7 @@ run('recurring membership reservations against PostgreSQL', () => {
     })
     app.post('/checkout', ...adminCheckoutHandler)
     const slot = await db.slot.findFirstOrThrow({
-      where: { courtId, startAt: dayjs(`${start} 17:00`).toDate() },
+      where: { courtId, startAt: toClubWallDate(`${start} 17:00`) },
     })
     const response = await asBranch(() =>
       app.request('/checkout', {
@@ -208,7 +208,7 @@ run('recurring membership reservations against PostgreSQL', () => {
   })
   it('does not charge at checkout or before the session starts', async () => {
     await asBranch(() =>
-      chargeDueRecurringMembershipSessions(dayjs(`${start} 13:59:59`).toDate()),
+      chargeDueRecurringMembershipSessions(new Date(`${start}T13:59:59+07:00`)),
     )
     expect(
       (await db.membershipUser.findUniqueOrThrow({ where: { id: packId } }))
@@ -219,7 +219,7 @@ run('recurring membership reservations against PostgreSQL', () => {
     )
   })
   it('charges at 14:00, allows a negative expired membership, and is safe under concurrent retries', async () => {
-    const atStart = dayjs(`${start} 14:00`).toDate()
+    const atStart = new Date(`${start}T14:00:00+07:00`)
     await Promise.all([
       asBranch(() => chargeDueRecurringMembershipSessions(atStart)),
       asBranch(() => chargeDueRecurringMembershipSessions(atStart)),
@@ -247,7 +247,7 @@ run('recurring membership reservations against PostgreSQL', () => {
   it('extends despite exhausted membership, skips complete conflicting sessions, and does not duplicate dates', async () => {
     const conflictDate = dayjs(start).add(7, 'day').format('YYYY-MM-DD')
     await db.slot.updateMany({
-      where: { courtId, startAt: dayjs(`${conflictDate} 14:00`).toDate() },
+      where: { courtId, startAt: toClubWallDate(`${conflictDate} 14:00`) },
       data: { isAvailable: false },
     })
     await Promise.all([
@@ -328,7 +328,7 @@ run('recurring membership reservations against PostgreSQL', () => {
   })
   it('a month-based rule has a fixed month boundary and automatically completes there', async () => {
     const slot = await db.slot.findFirstOrThrow({
-      where: { courtId, startAt: dayjs(`${start} 16:00`).toDate() },
+      where: { courtId, startAt: toClubWallDate(`${start} 16:00`) },
     })
     await db.bookingDetail.create({
       data: { bookingId: initialBooking, courtId, slotId: slot.id, price: 200 },

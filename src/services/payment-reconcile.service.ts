@@ -4,6 +4,7 @@ import {
   SlotType,
   type Prisma,
 } from '@prisma/client'
+import { lockCustomerWallet } from './membership-renewal.service'
 import { lockStaffSlots } from './staff-slot-claim.service'
 import { BadRequestException } from '@/exceptions'
 import { log } from '@/lib/logger'
@@ -125,6 +126,8 @@ async function reapplyInventoryForRevivedBooking(
 async function reapplyMembershipSessionsForRevivedBooking(
   tx: Tx,
   booking: {
+    id?: string
+    userId?: string | null
     membershipUserId: string | null
     membershipSessionsUsed: number
   },
@@ -133,6 +136,37 @@ async function reapplyMembershipSessionsForRevivedBooking(
     return { ok: true }
   }
 
+  if (booking.id && tx.membershipSessionDebit) {
+    const debits = await tx.membershipSessionDebit.findMany({
+      where: { detail: { bookingId: booking.id }, reversedAt: { not: null } },
+    })
+    if (debits.length) {
+      if (booking.userId) await lockCustomerWallet(tx, booking.userId)
+      const usage = new Map<string, number>()
+      for (const debit of debits)
+        usage.set(
+          debit.membershipUserId,
+          (usage.get(debit.membershipUserId) ?? 0) + debit.sessions,
+        )
+      for (const [id, sessions] of usage) {
+        const claimed = await tx.membershipUser.updateMany({
+          where: { id, remainingSessions: { gte: sessions } },
+          data: { remainingSessions: { decrement: sessions } },
+        })
+        if (claimed.count !== 1)
+          return {
+            ok: false,
+            reason:
+              'Insufficient membership sessions to revive multi-package booking',
+          }
+      }
+      await tx.membershipSessionDebit.updateMany({
+        where: { id: { in: debits.map((debit) => debit.id) } },
+        data: { reversedAt: null },
+      })
+      return { ok: true }
+    }
+  }
   const sessions = Math.max(0, Math.trunc(booking.membershipSessionsUsed))
   if (sessions === 0) {
     return { ok: true }
@@ -184,6 +218,7 @@ async function attemptReviveCancelledBooking(
     where: { id: bookingId },
     select: {
       id: true,
+      userId: true,
       status: true,
       membershipUserId: true,
       membershipSessionsUsed: true,

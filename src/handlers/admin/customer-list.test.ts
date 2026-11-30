@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({
   db: {
     user: { findMany: mocks.findMany, findUnique: mocks.findUnique },
-    membershipUser: { findFirst: mocks.membership },
+    membershipUser: { findMany: mocks.membership },
   },
 }))
 vi.mock('@/lib/create-app', () => ({ factory: createFactory<AppEnv>() }))
@@ -95,13 +95,12 @@ it.each(['PADEL', 'TENNIS'])(
         type: 'ALL_HOUR',
       },
     }))
-    mocks.membership.mockImplementation(
-      async ({ where }) =>
-        packs.find(
-          (pack) =>
-            !where.membership?.sport ||
-            pack.membership.sport === where.membership.sport,
-        ) ?? null,
+    mocks.membership.mockImplementation(async ({ where }) =>
+      packs.filter(
+        (pack) =>
+          !where.membership?.sport ||
+          pack.membership.sport === where.membership.sport,
+      ),
     )
     const app = new Hono<AppEnv>()
     app.get('/customers/:id/membership', ...getCustomerMembershipDetailsHandler)
@@ -120,8 +119,8 @@ it('does not return a padel package for a tennis-only membership request', async
   mocks.findUnique.mockResolvedValue({ id: 'customer', name: 'Pelanggan' })
   mocks.membership.mockImplementation(async ({ where }) =>
     where.membership?.sport === 'TENNIS'
-      ? null
-      : { id: 'padel', membership: { sport: 'PADEL' } },
+      ? []
+      : [{ id: 'padel', membership: { sport: 'PADEL' } }],
   )
   const app = new Hono<AppEnv>()
   app.get('/customers/:id/membership', ...getCustomerMembershipDetailsHandler)

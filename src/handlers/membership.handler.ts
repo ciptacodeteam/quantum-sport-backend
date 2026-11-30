@@ -1,3 +1,4 @@
+import { compareMembershipPurchases } from '@/lib/membership-debt-settlement'
 import { membershipAtPurchase } from '@/lib/membership-purchase'
 import { NotFoundException } from '@/exceptions'
 import { validateHook } from '@/helpers/validate-hook'
@@ -151,7 +152,7 @@ export const getMyActiveMembershipHandler = factory.createHandlers(
 
       // Find active membership
       const now = new Date()
-      const activeMembership = await db.membershipUser.findFirst({
+      const memberships = await db.membershipUser.findMany({
         where: {
           userId: user.id,
           remainingSessions: { gt: 0 },
@@ -167,6 +168,7 @@ export const getMyActiveMembershipHandler = factory.createHandlers(
           endDate: 'asc', // Get the one that expires first
         },
         include: {
+          invoice: { select: { status: true, paidAt: true } },
           membership: {
             select: {
               id: true,
@@ -180,8 +182,14 @@ export const getMyActiveMembershipHandler = factory.createHandlers(
         },
       })
 
+      memberships.sort(compareMembershipPurchases)
+      const activeMembership = memberships[0] ?? null
       return c.json(
         ok({
+          memberships: memberships.map((pack) => {
+            const { invoice, ...wallet } = membershipAtPurchase(pack)
+            return wallet
+          }),
           activeMembership: activeMembership
             ? {
                 id: activeMembership.id,

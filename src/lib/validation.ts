@@ -702,9 +702,10 @@ const ballboySelectionSchema = z.union([
 export const checkoutSchema = z.object({
   // In-house coaching is an admin-only sale, never a customer checkout option.
   inHouseSelections: z.never().optional(),
+  recurringBooking: z.never().optional(),
   bookingId: z.string().optional(), // Optional: for updating existing DRAFT booking
   paymentMethodId: z.string(),
-  useMembership: z.boolean().optional().default(true),
+  useMembership: z.boolean().optional().default(false),
   courtSlots: z.array(z.string()).optional(), // Array of slot IDs for court bookings
   coachSlots: z.array(z.string()).optional(), // Array of slot IDs for coach bookings
   ballboySlots: z.array(ballboySelectionSchema).optional(),
@@ -945,12 +946,14 @@ export type CreditCardPaymentSchema = z.infer<typeof creditCardPaymentSchema>
 export const extendedCheckoutSchema = z.object({
   // In-house coaching is an admin-only sale, never a customer checkout option.
   inHouseSelections: z.never().optional(),
+  recurringBooking: z.never().optional(),
   bookingId: z.string().optional(),
   paymentMethodId: z.string().optional(),
-  useMembership: z.boolean().optional().default(true),
+  useMembership: z.boolean().optional().default(false),
   courtSlots: z.array(z.string()).optional(),
   membershipCourtSlotIds: z.array(z.string()).optional(),
   membershipUserId: z.string().optional(),
+  membershipUserIds: z.array(z.string().min(1)).min(1).max(20).optional(),
   coachSlots: z.array(z.string()).optional(),
   ballboySlots: z.array(ballboySelectionSchema).optional(),
   inventories: z
@@ -978,6 +981,7 @@ export type ExtendedCheckoutSchema = z.infer<typeof extendedCheckoutSchema>
 export const applyPromoCodeSchema = z.object({
   // In-house coaching is an admin-only sale, never a customer checkout option.
   inHouseSelections: z.never().optional(),
+  recurringBooking: z.never().optional(),
   promoCode: z.string().min(3).max(50).regex(promoCodeRegex, {
     message: 'Promo code must be alphanumeric without spaces',
   }),

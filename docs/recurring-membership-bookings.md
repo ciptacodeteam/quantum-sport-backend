@@ -12,15 +12,14 @@ Pratinjau hanya membaca data dan tidak menerbitkan/menahan slot. Keranjang menyi
 olahraga/jamnya dan masih dalam masa berlaku saat checkout awal. Tidak ada syarat
 saldo mencukupi untuk booking rutin. Booking biasa mempertahankan perilaku lama.
 
-Semua tanggal dan jam memakai Asia/Jakarta (WIB). Misalnya 19.00 WIB disimpan sebagai 12.00 UTC; slot kedua 20.00 WIB memiliki waktu potong sendiri. Setiap slot booking rutin memotong saldo membership asal ketika jam mulai tiba,
+Semua tanggal dan jam memakai Asia/Jakarta (WIB). Misalnya 19.00 WIB disimpan sebagai 12.00 UTC; slot kedua 20.00 WIB memiliki waktu potong sendiri. Setiap slot booking rutin memilih paket berbayar paling lama (tanggal pembayaran, lalu tanggal pembelian) yang sesuai olahraga/jam dan masih memiliki kuota, kemudian memotong kuotanya ketika jam mulai tiba,
 bukan ketika checkout. Satu jam lapangan = satu sesi. Scheduler berjalan setiap
 menit sehingga pemotongan terjadi pada pemeriksaan pertama sejak jam mulai.
 Akses daftar slot juga menjalankan proses ini. Ledger unik per detail booking
 mencegah pemotongan ganda ketika worker berjalan bersamaan atau mengulang proses.
 Saldo dapat menjadi negatif. Membership yang telah melewati akhir masa berlaku
 atau memiliki saldo nol/minus tidak menghentikan aturan yang sudah aktif.
-Setelah pembelian paket baru pada olahraga yang sama berhasil dibayar, saldo minus
-dipindahkan ke paket baru dan aturan rutin melanjutkan pemotongan di paket tersebut.
+Pembelian paket baru tidak langsung mengganti paket rutin selama kuota paket lama masih tersedia. Setelah kuota lama habis, sesi berikutnya memakai paket baru yang aktif dan sesuai olahraga/jam. Jika seluruh kuota habis, pemotongan tetap dapat menjadi minus pada paket sumber aturan. Setelah pembelian paket baru pada olahraga yang sama berhasil dibayar, saldo minus dipindahkan ke paket baru.
 Riwayat pemakaian lama tetap tersimpan. Lihat membership-renewal.md.
 
 Saat rolling maju, setiap tanggal baru mendapat booking tersendiri dengan invoice
@@ -48,6 +47,7 @@ Sebelum memulai backend/worker versi baru, jalankan pada database tujuan:
 bun run db:rolling-booking-window
 bun run db:recurring-bookings
 bun run db:membership-renewal
+bun run db:multi-membership-checkout
 bun run db:generate
 ```
 
@@ -67,3 +67,15 @@ RUN_RECURRING_DB_TESTS=1 node --import dotenv/config node_modules/vitest/vitest.
 Tes database memakai fixture berawalan recurring-test- dan membersihkannya.
 Jalankan hanya pada database pengembangan. Tes mencakup jam mulai, saldo minus,
 konkurensi, expiry membership, konflik, window maju, durasi bulanan dan stop.
+
+Booking biasa admin/kasir dapat memilih satu Value Pack pada checkout. Customer dapat mencentang beberapa Value Pack sekaligus; kuota dapat dibagi antar paket bahkan untuk satu slot. Olahraga, status aktif, dan aturan jam tetap diperiksa pada setiap paket. Pilihan ini tidak mengubah aturan rutin yang sudah ada. Saat membuat booking rutin, pilihan manual digantikan urutan otomatis paket lama lalu paket baru. Paket sumber aturan yang sudah kedaluwarsa tetap dapat dipakai oleh aturan lama, sesuai perilaku sebelumnya; paket lain harus masih aktif. Ledger mencatat paket yang benar-benar dipotong agar pembatalan mengembalikan kuota ke sumber yang tepat.
+
+## Checkout customer dengan beberapa paket
+
+Jalankan `npm run db:multi-membership-checkout` pada database tujuan dan `npm run db:generate` untuk setiap runtime backend/worker sebelum deploy versi ini. Migrasi mempertahankan semua ledger lama dan mengubah batas unik ledger menjadi pasangan detail booking/paket. Worker rutin tetap mencegah pemotongan ganda melalui lock booking dan pemeriksaan ledger.
+
+Payload customer dapat mengirim `membershipUserIds` (pilihan paket) bersama `membershipCourtSlotIds` (slot yang ditanggung kuota), tanpa `membershipUserId`. Backend menghitung ulang alokasi di bawah lock wallet pelanggan dan menolak paket milik orang lain, paket tidak aktif, kuota kurang, atau jam yang tidak cocok. Sisa sesi dibulatkan per paket setelah seluruh durasi dialokasikan. Slot yang tidak dapat ditanggung penuh ditampilkan sebagai reguler oleh preview; backend menolak preview yang sudah tidak sesuai.
+
+Setiap sumber potongan dicatat di ledger. Pembatalan dan hold kedaluwarsa mengembalikan kuota masing-masing paket sekali saja; pembayaran terlambat mencoba mengambil kembali kuota dari paket-paket yang sama. Reschedule memeriksa aturan jam semua paket yang membiayai slot. Booking historis tanpa ledger tetap memakai mekanisme lama. Pilihan customer untuk booking biasa tidak mengubah jadwal rutin admin.
+
+Pemakaian Value Pack pada checkout customer bersifat opt-in: tidak ada paket yang dicentang saat halaman dibuka, dan `useMembership` default `false` pada API customer. Tanpa pilihan tersebut, booking memakai harga reguler dan tidak mengurangi kuota. Payload `recurringBooking` ditolak pada API customer; pembuatan/pratinjau/pengelolaan pengulangan hanya melalui endpoint admin dengan autentikasi staff. Scheduler memeriksa ulang relasi recurring occurrence di dalam transaksi sebelum mendebit; kepemilikan paket saja tidak memicu potongan otomatis. Status aktif booking yang sudah dikonfirmasi tetap menentukan pemotongan; penghentian perpanjangan aturan tidak membatalkan booking rutin yang sudah terbuat.

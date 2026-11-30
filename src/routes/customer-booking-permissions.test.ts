@@ -18,19 +18,22 @@ vi.mock('@/lib/prisma', () => ({
 }))
 import invoiceRoute from './invoice.route'
 import adminCourtRoute from './admin/booked-court.route'
+import adminBookingRoute from './admin/booking.route'
+import adminCheckoutRoute from './admin/checkout.route'
 import { requireAdminAuth } from '@/middlewares/auth'
 
 function app(authenticated = true) {
   const server = new Hono<AppEnv>()
   server.use('*', async (c, next) => {
-    if (authenticated)
-      c.set('user', { id: 'customer', phone: '08123456789' })
+    if (authenticated) c.set('user', { id: 'customer', phone: '08123456789' })
     await next()
   })
   // This is the same staff gate applied to /admin/* in app.ts.
   server.use('/admin/*', requireAdminAuth)
   server.route('/', invoiceRoute)
   server.route('/admin', adminCourtRoute)
+  server.route('/admin', adminBookingRoute)
+  server.route('/admin', adminCheckoutRoute)
   return server
 }
 beforeEach(() => {
@@ -78,6 +81,32 @@ it.each(['cancel', 'reschedule', 'change-court'])(
         body: JSON.stringify({ newSlotId: 'target', role: 'SUPER_ADMIN' }),
       },
     )
+    expect(response.status).toBe(401)
+    expect(mocks.staff).not.toHaveBeenCalled()
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  ['POST', '/admin/bookings/recurring/preview'],
+  ['GET', '/admin/bookings/recurring'],
+  ['PUT', '/admin/bookings/recurring/rule/stop'],
+  ['POST', '/admin/checkout'],
+])(
+  'blocks customer access to staff weekly-booking endpoints: %s %s',
+  async (method, url) => {
+    const response = await app().request(url, {
+      method,
+      ...(method === 'GET'
+        ? {}
+        : {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              role: 'SUPER_ADMIN',
+              recurringBooking: { mode: 'ROLLING' },
+            }),
+          }),
+    })
     expect(response.status).toBe(401)
     expect(mocks.staff).not.toHaveBeenCalled()
     expect(mocks.transaction).not.toHaveBeenCalled()

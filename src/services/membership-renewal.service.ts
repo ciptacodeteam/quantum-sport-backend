@@ -155,14 +155,6 @@ export async function applyPaidMembershipRenewal(
         renewalAppliedAt: now,
       },
     })
-    // Include stopped/completed rules: their already reserved sessions still need the new payer.
-    // Do not reactivate them or change their schedules/stop dates.
-    const previousIds = previous.map((pack) => pack.id)
-    if (previousIds.length)
-      await tx.recurringBooking.updateMany({
-        where: { userId: target.userId, membershipUserId: { in: previousIds } },
-        data: { membershipUserId: target.id },
-      })
     return updated
   })
 }
@@ -226,13 +218,14 @@ export async function restoreRecurringMembershipDebits(
         recurringOccurrences: { take: 1, select: { id: true } },
       },
     })
-    if (!booking?.recurringOccurrences.length || !booking.userId) return null
+    if (!booking?.userId) return null
     await lockCustomerWallet(tx, booking.userId)
     const debits = await tx.membershipSessionDebit.findMany({
-      where: { detail: { bookingId }, reversedAt: null },
+      where: { detail: { bookingId } },
     })
+    if (!debits.length) return booking.recurringOccurrences.length ? 0 : null
     let restored = 0
-    for (const debit of debits) {
+    for (const debit of debits.filter((row) => !row.reversedAt)) {
       await tx.membershipSessionDebit.update({
         where: { id: debit.id },
         data: { reversedAt: now },

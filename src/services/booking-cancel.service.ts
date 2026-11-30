@@ -141,6 +141,7 @@ export async function cancelHoldBookingAndReleaseResources(
   const booking = await tx.booking.findUnique({
     where: { id: bookingId },
     select: {
+      id: true,
       membershipUserId: true,
       membershipSessionsUsed: true,
     },

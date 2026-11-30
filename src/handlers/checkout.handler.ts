@@ -1,3 +1,8 @@
+import {
+  allocateMembershipQuota,
+  type QuotaAllocation,
+} from '@/lib/membership-quota-allocation'
+import { lockCustomerWallet } from '@/services/membership-renewal.service'
 import { membershipAtPurchase } from '@/lib/membership-purchase'
 import { findCoachingCourt } from '@/lib/coaching-court'
 import { clubNowAsWallDate } from '@/lib/club-time'
@@ -11,6 +16,7 @@ import {
 } from '@/lib/booking-time-policy'
 import { bookableCourtWhere } from '@/lib/court-branch-policy'
 import { assertClientCheckoutAddOnsAllowed } from '@/lib/client-checkout-policy'
+import { restoreMembershipSessionsForCancelledBooking } from '@/services/membership-booking.service'
 import { consumeMembershipHours } from '@/services/membership-checkout.service'
 import { env } from '@/env'
 import { BadRequestException, NotFoundException } from '@/exceptions'
@@ -580,6 +586,7 @@ export const checkoutHandler = factory.createHandlers(
         useMembership,
         membershipCourtSlotIds,
         membershipUserId,
+        membershipUserIds,
         promoCode: rawPromoCode,
       } = validated
 
@@ -591,10 +598,19 @@ export const checkoutHandler = factory.createHandlers(
         explicitMembershipSelection &&
         (membershipSlotIds.size !== membershipCourtSlotIds.length ||
           [...membershipSlotIds].some((id) => !courtSlots?.includes(id)) ||
-          (useMembership === false && membershipSlotIds.size > 0))
+          (useMembership !== true && membershipSlotIds.size > 0))
       ) {
         throw new BadRequestException('Pilihan slot membership tidak valid.')
       }
+      if (
+        membershipUserIds &&
+        (!useMembership ||
+          !explicitMembershipSelection ||
+          !membershipSlotIds.size ||
+          membershipUserId ||
+          new Set(membershipUserIds).size !== membershipUserIds.length)
+      )
+        throw new BadRequestException('Pilihan paket membership tidak valid.')
       const coachSlots = cleanSlotIds(rawCoachSlots)
       const ballboySelections = normalizeBallboySelections(rawBallboySlots)
       const ballboySlots = Array.from(
@@ -638,6 +654,8 @@ export const checkoutHandler = factory.createHandlers(
         let previousPromoCodeId: string | null = null
         let previousPromoDiscountAmount = 0
         if (bookingId) {
+          await lockCustomerWallet(tx, user.id)
+          await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId} FOR UPDATE`
           booking = await tx.booking.findUnique({
             where: { id: bookingId },
             include: {
@@ -667,6 +685,13 @@ export const checkoutHandler = factory.createHandlers(
             ...booking.ballboys.map((ballboy) => ballboy.slotId),
           ])
 
+          // Rebuilding a HOLD replaces its quota reservation and ledger atomically.
+          if (booking.membershipSessionsUsed > 0) {
+            await restoreMembershipSessionsForCancelledBooking(tx, booking)
+            await tx.membershipSessionDebit.deleteMany({
+              where: { detail: { bookingId: booking.id } },
+            })
+          }
           // Clear existing details
           await tx.bookingDetail.deleteMany({
             where: { bookingId: booking.id },
@@ -727,6 +752,7 @@ export const checkoutHandler = factory.createHandlers(
           court?: { sport: CourtSport } | null
         }> = []
         let membershipSessionsToUse = 0
+        let membershipAllocations: QuotaAllocation[] = []
         let activeMembership:
           | (MembershipUser & { membership: Membership })
           | null = null
@@ -803,15 +829,22 @@ export const checkoutHandler = factory.createHandlers(
             selectedCourtSport &&
             membershipSessionsToUse > 0
           ) {
+            if (membershipUserIds) await lockCustomerWallet(tx, user.id)
             const membershipCandidates = await tx.membershipUser.findMany({
               where: {
                 userId: user.id,
-                ...(membershipUserId ? { id: membershipUserId } : {}),
+                ...(membershipUserIds
+                  ? { id: { in: membershipUserIds } }
+                  : membershipUserId
+                    ? { id: membershipUserId }
+                    : {}),
                 isExpired: false,
                 isSuspended: false,
                 startDate: { lte: new Date() },
                 endDate: { gt: new Date() },
-                remainingSessions: { gte: membershipSessionsToUse },
+                remainingSessions: membershipUserIds
+                  ? { gt: 0 }
+                  : { gte: membershipSessionsToUse },
                 invoice: { status: PaymentStatus.PAID },
                 membership: {
                   sport: selectedCourtSport,
@@ -826,21 +859,70 @@ export const checkoutHandler = factory.createHandlers(
             })
 
             const membershipTariffRules = await getTariffPeriods(tx)
-            activeMembership =
-              membershipCandidates.find((candidate) =>
-                membershipSlots.every((slot) =>
-                  isSlotAllowedForMembershipType(
-                    membershipAtPurchase(candidate).membership.type,
-                    slot.startAt,
-                    {
-                      rules: membershipTariffRules,
-                      branchId: slot.branchId,
-                      sport: slot.court?.sport,
-                      endAt: slot.endAt,
-                    },
+            if (membershipUserIds) {
+              membershipCandidates.sort(
+                (a, b) =>
+                  membershipUserIds.indexOf(a.id) -
+                  membershipUserIds.indexOf(b.id),
+              )
+              if (membershipCandidates.length !== membershipUserIds.length)
+                throw new BadRequestException(
+                  'Salah satu paket pilihan tidak tersedia atau bukan milik Anda.',
+                )
+              membershipAllocations = allocateMembershipQuota(
+                membershipSlots.map((slot) => ({
+                  id: slot.id,
+                  minutes:
+                    (slot.endAt.getTime() - slot.startAt.getTime()) / 60_000,
+                  membershipUserIds: membershipCandidates
+                    .filter((candidate) =>
+                      isSlotAllowedForMembershipType(
+                        membershipAtPurchase(candidate).membership.type,
+                        slot.startAt,
+                        {
+                          rules: membershipTariffRules,
+                          branchId: slot.branchId,
+                          sport: slot.court?.sport,
+                          endAt: slot.endAt,
+                        },
+                      ),
+                    )
+                    .map((candidate) => candidate.id),
+                })),
+                membershipCandidates,
+              )
+              const covered = new Set(
+                membershipAllocations.map((allocation) => allocation.slotId),
+              )
+              if (membershipSlots.some((slot) => !covered.has(slot.id)))
+                throw new BadRequestException(
+                  'Kuota gabungan tidak cukup atau jam tidak sesuai paket pilihan. Periksa kembali pilihan slot.',
+                )
+              membershipSessionsToUse = membershipAllocations.reduce(
+                (sum, row) => sum + row.sessions,
+                0,
+              )
+              activeMembership =
+                membershipCandidates.find(
+                  (candidate) =>
+                    candidate.id === membershipAllocations[0]?.membershipUserId,
+                ) ?? null
+            } else
+              activeMembership =
+                membershipCandidates.find((candidate) =>
+                  membershipSlots.every((slot) =>
+                    isSlotAllowedForMembershipType(
+                      membershipAtPurchase(candidate).membership.type,
+                      slot.startAt,
+                      {
+                        rules: membershipTariffRules,
+                        branchId: slot.branchId,
+                        sport: slot.court?.sport,
+                        endAt: slot.endAt,
+                      },
+                    ),
                   ),
-                ),
-              ) ?? null
+                ) ?? null
           }
 
           if (
@@ -884,7 +966,7 @@ export const checkoutHandler = factory.createHandlers(
             courtDiscountPrice += paidCourtPrice
             totalPrice += paidCourtPrice
 
-            await tx.bookingDetail.create({
+            const detail = await tx.bookingDetail.create({
               data: {
                 bookingId: booking.id,
                 slotId: slot.id,
@@ -893,6 +975,18 @@ export const checkoutHandler = factory.createHandlers(
                 courtId: slot.courtId || undefined,
               },
             })
+            for (const allocation of membershipAllocations.filter(
+              (row) => row.slotId === slot.id,
+            )) {
+              await tx.membershipSessionDebit.create({
+                data: {
+                  branchId: slot.branchId,
+                  detailId: detail.id,
+                  membershipUserId: allocation.membershipUserId,
+                  sessions: allocation.sessions,
+                },
+              })
+            }
             if (paidCourtPrice > 0) {
               xenditItems.push({
                 name: `Court booking ${dayjs(slot.startAt).format('YYYY-MM-DD HH:mm')} - ${dayjs(slot.endAt).format('HH:mm')}`,
@@ -1269,7 +1363,16 @@ export const checkoutHandler = factory.createHandlers(
           }
         }
 
-        if (activeMembership && membershipSessionsToUse > 0) {
+        if (membershipUserIds) {
+          const usage = new Map<string, number>()
+          for (const row of membershipAllocations)
+            usage.set(
+              row.membershipUserId,
+              (usage.get(row.membershipUserId) ?? 0) + row.sessions,
+            )
+          for (const [id, sessions] of usage)
+            await consumeMembershipHours(tx, id, sessions)
+        } else if (activeMembership && membershipSessionsToUse > 0) {
           await consumeMembershipHours(
             tx,
             activeMembership.id,

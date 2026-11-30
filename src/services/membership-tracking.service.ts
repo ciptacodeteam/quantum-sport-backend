@@ -93,6 +93,7 @@ export async function getMembershipTracking(
         where: {
           membershipSessionsUsed: { gt: 0 },
           recurringOccurrences: { none: {} },
+          details: { none: { membershipDebits: { some: {} } } },
         },
         orderBy: { createdAt: 'desc' },
         select: {

@@ -1,3 +1,4 @@
+import { compareMembershipPurchases } from '@/lib/membership-debt-settlement'
 import { membershipAtPurchase } from '@/lib/membership-purchase'
 import { findCoachingCourt } from '@/lib/coaching-court'
 import { inHouseSelectionSchema } from '@/lib/inhouse-coaching'
@@ -86,6 +87,7 @@ const adminCheckoutSchema = z
     adminNote: z.string().max(1000).optional(),
     recurringBooking: recurringBookingInputSchema.optional(),
     useMembership: z.boolean().optional().default(true),
+    membershipUserId: z.string().min(1).optional(),
     ballboySlots: z
       .array(
         z.union([
@@ -303,6 +305,7 @@ export const adminCheckoutHandler = factory.createHandlers(
       coachDescription,
       adminNote,
       useMembership,
+      membershipUserId,
       recurringBooking,
       ballboySlots: rawBallboySlots,
       inventories,
@@ -456,10 +459,16 @@ export const adminCheckoutHandler = factory.createHandlers(
         // Check for active membership BEFORE calculating prices
         // This determines if court costs should be excluded from totalPrice
         let activeMembership:
-          | (MembershipUser & { membership: Membership })
+          | (MembershipUser & {
+              membership: Membership
+              invoice: { status: string; paidAt: Date | null } | null
+            })
           | null = null
         let activeMembershipCandidates: Array<
-          MembershipUser & { membership: Membership }
+          MembershipUser & {
+            membership: Membership
+            invoice: { status: string; paidAt: Date | null } | null
+          }
         > = []
         if (
           (useMembership || recurringBooking) &&
@@ -470,26 +479,26 @@ export const adminCheckoutHandler = factory.createHandlers(
           activeMembershipCandidates = await tx.membershipUser.findMany({
             where: {
               userId: resolvedUserId!,
+              ...(!recurringBooking && membershipUserId
+                ? { id: membershipUserId }
+                : {}),
+              invoice: { status: PaymentStatus.PAID },
               ...(!recurringBooking ? { isExpired: false } : {}),
               isSuspended: false,
               startDate: { lte: now }, // Membership must have started
               endDate: { gt: now }, // Membership must not have expired
               ...(!recurringBooking
                 ? { remainingSessions: { gte: totalHours } }
-                : { invoice: { status: PaymentStatus.PAID } }),
+                : {}),
               membership: {
                 sport: courtSportForMembership,
               },
             },
             include: {
               membership: true,
+              invoice: { select: { status: true, paidAt: true } },
             },
-            orderBy: recurringBooking
-              ? [
-                  { renewalAppliedAt: { sort: 'desc', nulls: 'last' } },
-                  { endDate: 'asc' },
-                ]
-              : { endDate: 'asc' },
+            orderBy: { endDate: 'asc' },
           })
         }
 
@@ -576,6 +585,13 @@ export const adminCheckoutHandler = factory.createHandlers(
             )
           selectedCourtSlots = slotData
           const membershipTariffRules = await getTariffPeriods(tx)
+          if (recurringBooking)
+            activeMembershipCandidates.sort(
+              (a, b) =>
+                Number(b.remainingSessions > 0) -
+                  Number(a.remainingSessions > 0) ||
+                compareMembershipPurchases(a, b),
+            )
           activeMembership =
             activeMembershipCandidates.find((candidate) =>
               slotData.every(
@@ -593,6 +609,16 @@ export const adminCheckoutHandler = factory.createHandlers(
                   ),
               ),
             ) ?? null
+
+          if (
+            !recurringBooking &&
+            useMembership &&
+            membershipUserId &&
+            !activeMembership
+          )
+            throw new BadRequestException(
+              'Paket pilihan tidak tersedia, kuota tidak cukup, atau jam tidak sesuai paket.',
+            )
 
           if (recurringBooking && !activeMembership)
             throw new BadRequestException(

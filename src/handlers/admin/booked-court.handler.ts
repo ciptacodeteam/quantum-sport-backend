@@ -965,6 +965,10 @@ export const rescheduleCourtBookingHandler = factory.createHandlers(
           const bookingDetail = await tx.bookingDetail.findUnique({
             where: { id: bookingDetailId },
             include: {
+              membershipDebits: {
+                where: { reversedAt: null },
+                include: { membershipUser: { include: { membership: true } } },
+              },
               slot: { include: { court: true } },
               court: true,
               booking: {
@@ -1074,25 +1078,33 @@ export const rescheduleCourtBookingHandler = factory.createHandlers(
           const membershipTariffRules = usesMembership
             ? await getTariffPeriods(tx)
             : []
+          const fundingPacks = bookingDetail.membershipDebits?.length
+            ? bookingDetail.membershipDebits.map(
+                (debit) => debit.membershipUser,
+              )
+            : bookingDetail.booking.membershipUser
+              ? [bookingDetail.booking.membershipUser]
+              : []
           if (
             usesMembership &&
-            (!bookingDetail.booking.membershipUser ||
-              !isSlotAllowedForMembershipType(
-                membershipAtPurchase(bookingDetail.booking.membershipUser)
-                  .membership.type,
-                newSlot.startAt,
-                {
-                  rules: membershipTariffRules,
-                  branchId: newSlot.branchId,
-                  sport: newSlot.court?.sport,
-                  endAt: newSlot.endAt,
-                },
+            (!fundingPacks.length ||
+              fundingPacks.some(
+                (pack) =>
+                  !isSlotAllowedForMembershipType(
+                    membershipAtPurchase(pack).membership.type,
+                    newSlot.startAt,
+                    {
+                      rules: membershipTariffRules,
+                      branchId: newSlot.branchId,
+                      sport: newSlot.court?.sport,
+                      endAt: newSlot.endAt,
+                    },
+                  ),
               ))
-          ) {
+          )
             throw new BadRequestException(
               'Jam pengganti tidak sesuai ketentuan membership.',
             )
-          }
           if (!newSlot.isAvailable) {
             throw new BadRequestException(
               'Selected slot is no longer available',

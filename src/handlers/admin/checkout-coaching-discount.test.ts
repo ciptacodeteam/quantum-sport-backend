@@ -1024,3 +1024,96 @@ it.each([
     )
   },
 )
+
+function membershipPacks() {
+  const old = {
+    id: 'old-pack',
+    createdAt: new Date('2025-01-01'),
+    remainingSessions: 2,
+    purchasedType: 'ALL_HOUR',
+    membership: { sport: 'PADEL', type: 'ALL_HOUR' },
+    invoice: { status: 'PAID', paidAt: new Date('2025-01-01') },
+  }
+  const fresh = {
+    ...old,
+    id: 'new-pack',
+    remainingSessions: 100,
+    createdAt: new Date('2026-01-01'),
+    invoice: { status: 'PAID', paidAt: new Date('2026-01-01') },
+  }
+  mocks.tx.membershipUser = {
+    findMany: vi
+      .fn()
+      .mockImplementation(async ({ where }) =>
+        [fresh, old].filter((p) => !where.id || p.id === where.id),
+      ),
+    update: vi.fn(),
+  }
+  mocks.payload.coachSlots = []
+  mocks.payload.useMembership = true
+  return { old, fresh }
+}
+it.each(['ADMIN', 'CASHIER'])(
+  'honors an explicit package choice for %s with ownership and payment filters',
+  async (role) => {
+    membershipPacks()
+    mocks.payload.membershipUserId = 'new-pack'
+    await checkout(role)
+    expect(mocks.tx.membershipUser.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: 'customer',
+          id: 'new-pack',
+          invoice: { status: 'PAID' },
+          remainingSessions: { gte: 1 },
+        }),
+      }),
+    )
+    expect(mocks.tx.membershipUser.update).toHaveBeenCalledWith({
+      where: { id: 'new-pack' },
+      data: { remainingSessions: 99, isExpired: false },
+    })
+  },
+)
+it('rejects an unavailable explicit package instead of silently charging a different wallet or cash', async () => {
+  membershipPacks()
+  mocks.payload.membershipUserId = 'another-customers-pack'
+  await expect(checkout()).rejects.toThrow('Paket pilihan tidak tersedia')
+  expect(mocks.tx.membershipUser.update).not.toHaveBeenCalled()
+  expect(mocks.tx.invoice.create).not.toHaveBeenCalled()
+})
+it('uses oldest positive quota for a new routine even if a newer package was selected for ordinary booking', async () => {
+  membershipPacks()
+  mocks.payload.membershipUserId = 'new-pack'
+  mocks.payload.recurringBooking = { mode: 'ROLLING' }
+  await checkout('CASHIER')
+  expect(
+    mocks.tx.membershipUser.findMany.mock.calls[0][0].where.id,
+  ).toBeUndefined()
+  expect(mocks.tx.membershipUser.update).not.toHaveBeenCalled()
+  expect(mocks.tx.booking.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        membershipUserId: 'old-pack',
+        membershipSessionsUsed: 0,
+      }),
+    }),
+  )
+})
+it('starts a routine on the next purchase when the old quota is already spent', async () => {
+  const { old, fresh } = membershipPacks()
+  mocks.tx.membershipUser.findMany.mockResolvedValue([
+    { ...old, remainingSessions: 0 },
+    fresh,
+  ])
+  mocks.payload.recurringBooking = { mode: 'ROLLING' }
+  await checkout()
+  expect(mocks.tx.booking.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        membershipUserId: 'new-pack',
+        membershipSessionsUsed: 0,
+      }),
+    }),
+  )
+})

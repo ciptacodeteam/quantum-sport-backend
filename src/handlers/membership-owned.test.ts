@@ -36,7 +36,7 @@ it('counts only paid purchases in the customer profile membership summary', asyn
 })
 it('requires a paid invoice before granting active membership booking privileges', async () => {
   const response = await (getMyActiveMembershipHandler[0] as any)(context())
-  expect(mocks.active).toHaveBeenCalledWith(
+  expect(mocks.list).toHaveBeenCalledWith(
     expect.objectContaining({
       where: expect.objectContaining({
         userId: 'customer',
