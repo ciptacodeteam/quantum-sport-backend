@@ -54,9 +54,9 @@ export function matchMidtransNotificationProfile(notification: {
   signature_key?: string
   merchant_id?: string
 }, preferred?: MidtransProfileId | null): MidtransCredentials | null {
-  const order = preferred
+  const order: MidtransProfileId[] = preferred
     ? [preferred, preferred === 'a' ? 'b' : 'a']
-    : (['a', 'b'] as MidtransProfileId[])
+    : ['a', 'b']
   const seen = new Set<MidtransProfileId>()
   for (const id of order) {
     if (seen.has(id)) continue
