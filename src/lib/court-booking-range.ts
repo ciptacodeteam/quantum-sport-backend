@@ -1,14 +1,23 @@
 import dayjs, { clubWallDateString } from '@/lib/club-time'
-import { bookingWindowEnd } from '@/lib/rolling-booking-window'
+import {
+  bookingWindowEnd,
+  courtWindowMonths,
+} from '@/lib/rolling-booking-window'
 
 export function courtBookingRange(
-  courts: { bookingWindowMonths: number | null; slot: { startAt: Date }[] }[],
+  courts: {
+    bookingWindowMonths: number | null
+    adminBookingWindowMonths?: number | null
+    slot: { startAt: Date }[]
+  }[],
   now = new Date(),
+  role?: string | null,
 ) {
   const startDate = dayjs(now).format('YYYY-MM-DD')
   const endDate = courts.reduce((latest, court) => {
-    const date = court.bookingWindowMonths
-      ? clubWallDateString(bookingWindowEnd(court.bookingWindowMonths, now))
+    const months = courtWindowMonths(court, role)
+    const date = months
+      ? clubWallDateString(bookingWindowEnd(months, now))
       : court.slot[0]
         ? clubWallDateString(court.slot[0].startAt)
         : startDate
@@ -17,6 +26,6 @@ export function courtBookingRange(
   return {
     startDate,
     endDate,
-    months: Math.max(0, ...courts.map((c) => c.bookingWindowMonths ?? 0)),
+    months: Math.max(0, ...courts.map((c) => courtWindowMonths(c, role) ?? 0)),
   }
 }

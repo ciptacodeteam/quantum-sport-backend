@@ -1,3 +1,4 @@
+import { getCourtBookingWindowHandler } from '@/handlers/court.handler'
 import {
   bulkDisableCourtSlotsHandler,
   bulkUpdateCourtSlotPricingHandler,
@@ -16,6 +17,7 @@ import { createRouter } from '@/lib/create-app'
 const adminCourtRoute = createRouter()
   .basePath('/courts')
   .get('/', ...getAllCourtHandler)
+  .get('/booking-window', ...getCourtBookingWindowHandler)
   .get('/slots', ...getAvailableCourtSlotsHandler)
   .get('/:id', ...getCourtHandler)
   .get('/:id/costing', ...getCostHandler)

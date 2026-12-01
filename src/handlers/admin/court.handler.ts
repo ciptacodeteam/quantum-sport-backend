@@ -300,7 +300,7 @@ export const getAvailableCourtSlotsHandler = factory.createHandlers(
       }
 
       const where: any = {
-        ...rollingBookingWindowWhere(),
+        ...rollingBookingWindowWhere(new Date(), c.get('admin')?.role),
         type: SlotType.COURT,
         isAvailable: true,
         bookingDetails: {

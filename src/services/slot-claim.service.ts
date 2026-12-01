@@ -1,3 +1,4 @@
+import { branchContext } from '@/lib/branch-context'
 import { rollingBookingWindowWhere } from '@/lib/rolling-booking-window'
 import { BadRequestException } from '@/exceptions'
 import type { Prisma, SlotType } from '@prisma/client'
@@ -23,7 +24,7 @@ export async function claimSlotsAtomically(
     type: SlotType
     startsAfter?: Date
     windowAt?: Date
-    /** Trusted recurring scheduler only; regular checkout always enforces the public horizon. */
+    /** Trusted recurring scheduler only; regular checkout enforces the authenticated role horizon. */
     allowOutsideWindow?: boolean
     unavailableMessage?: string
   },
@@ -44,7 +45,10 @@ export async function claimSlotsAtomically(
         ? {
             ...(allowOutsideWindow
               ? { scheduleClosed: false }
-              : rollingBookingWindowWhere(windowAt)),
+              : rollingBookingWindowWhere(
+                  windowAt,
+                  branchContext.getStore()?.staffRole,
+                )),
             bookingDetails: {
               none: { booking: { status: { not: 'CANCELLED' } } },
             },

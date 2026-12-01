@@ -1,7 +1,8 @@
 # Jadwal booking berjalan
 
 Di admin, buka Kelola Lapangan → detail lapangan → Atur Jadwal Otomatis.
-Atur 1–12 bulan ke depan, hari operasional, jam tutup, dan harga. Simpan mengganti
+Atur batas booking user/client dan batas khusus super admin/cashier (masing-masing
+1–12 bulan), hari operasional, jam tutup, dan harga. Simpan mengganti
 satu aturan mingguan lengkap untuk lapangan tersebut; pilih semua hari yang ingin
 tersedia. Perubahan mulai berlaku pada slot mendatang. Booking yang sudah ada
 mempertahankan ID slot, tanggal, dan harga.
@@ -26,12 +27,12 @@ Jalankan pada database tujuan sebelum memulai backend versi baru:
 
 ```sh
 bun run db:rolling-booking-window
+bun run db:admin-booking-window
 bun run db:generate
 ```
 
 SQL bersifat aditif dan bisa diulang; tidak menghapus slot atau booking.
-Database lokal sudah diperbarui selama implementasi. Production harus menjalankan
-langkah yang sama saat deploy. Scheduler yang sudah ada memakai proses expiry per
+Jalankan langkah di atas pada setiap database tujuan sebelum memakai backend baru. Scheduler yang sudah ada memakai proses expiry per
 menit; akses daftar slot tetap mengisi tanggal baru jika scheduler sedang berhenti.
 
 ## Verifikasi
@@ -45,3 +46,17 @@ RUN_ROLLING_DB_TESTS=1 node --import dotenv/config node_modules/vitest/vitest.mj
 Tes integrasi hanya aktif dengan flag eksplisit, memakai cabang/lapangan khusus
 berawalan `rolling-test-`, lalu membersihkan data tes. Gunakan database pengembangan.
 Frontend memakai `vitest run --globals` sesuai setup jest-dom yang tersedia.
+
+## Batas khusus super admin dan cashier
+
+`bookingWindowMonths` tetap membatasi user/client dan role staf lainnya.
+`adminBookingWindowMonths` hanya dipakai oleh SUPER_ADMIN dan CASHIER pada endpoint
+admin. Kolom baru bernilai null untuk pengaturan lama sehingga tetap mengikuti
+batas sebelumnya sampai pengaturan disimpan. Form menawarkan nilai awal 2 bulan
+untuk batas staf, dan bisa diubah sebelum disimpan.
+
+Slot dibuat sampai batas terpanjang dari kedua pengaturan. Endpoint publik tetap
+menyaring slot sampai batas user/client, termasuk checkout dengan ID slot langsung.
+Kalender admin, daftar slot, checkout, booking internal, dan reschedule memakai
+role staf yang telah diverifikasi server. Aturan harga dan penutupan mingguan/bulk
+berlaku untuk seluruh rentang slot yang dibuat.

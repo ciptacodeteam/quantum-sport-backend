@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import {
-  clubWallTime,
-  formatClubWallClock,
-} from '@/lib/club-time'
+import { clubWallTime, formatClubWallClock } from '@/lib/club-time'
 import {
   bookingWindowEnd,
+  courtWindowMonths,
   buildRollingCourtSlots,
   rollingBookingWindowWhere,
   rollingCourtPricingSchema,
@@ -47,9 +45,7 @@ describe('rolling booking window', () => {
     expect(
       slots.every((s) => s.startAt > now && s.branchId === 'branch-b'),
     ).toBe(true)
-    expect(slots.some((s) => clubWallTime(s.startAt).hour() === 15)).toBe(
-      false,
-    )
+    expect(slots.some((s) => clubWallTime(s.startAt).hour() === 15)).toBe(false)
     expect(formatClubWallClock(slots[0].startAt, 'HH:mm')).toBe('16:00')
     const last = slots.at(-1)!
     expect(formatClubWallClock(last.startAt, 'YYYY-MM-DD HH:mm')).toBe(
@@ -129,4 +125,50 @@ describe('rolling booking window', () => {
     expect(at('2026-11-01 19:00').price).toBe(200)
     expect(at('2026-11-02 17:00').price).toBe(200)
   })
+})
+
+it.each([
+  'SUPER_ADMIN',
+  'CASHIER',
+  'ADMIN',
+  'ADMIN_VIEWER',
+  'COACH',
+  undefined,
+])('applies the private window only to authorized roles: %s', (role) => {
+  const now = new Date('2026-12-01T03:00:00Z')
+  const court = { bookingWindowMonths: 1, adminBookingWindowMonths: 3 }
+  const privileged = role === 'SUPER_ADMIN' || role === 'CASHIER'
+  expect(courtWindowMonths(court, role)).toBe(privileged ? 3 : 1)
+  expect(courtWindowMonths({ bookingWindowMonths: 1 }, role)).toBe(1)
+  const where = rollingBookingWindowWhere(now, role)
+  expect(where.scheduleClosed).toBe(false)
+  expect(where.OR?.[3]).toMatchObject({
+    court: {
+      is: {
+        [privileged ? 'adminBookingWindowMonths' : 'bookingWindowMonths']: 3,
+      },
+    },
+    startAt: { lte: bookingWindowEnd(3, now) },
+  })
+  if (privileged)
+    expect(where.OR?.[0]).toMatchObject({
+      court: { is: { adminBookingWindowMonths: null } },
+      OR: rollingBookingWindowWhere(now).OR,
+    })
+})
+it('generates slots through the longer window and validates private duration', () => {
+  const now = new Date('2026-12-01T03:00:00Z')
+  const slots = buildRollingCourtSlots(
+    { ...config, adminMonths: 3 },
+    'branch',
+    now,
+    now,
+  )
+  expect(formatClubWallClock(slots.at(-1)!.startAt, 'YYYY-MM-DD')).toBe(
+    '2027-03-01',
+  )
+  for (const adminMonths of [0, 13, 1.5])
+    expect(
+      rollingCourtPricingSchema.safeParse({ ...config, adminMonths }).success,
+    ).toBe(false)
 })

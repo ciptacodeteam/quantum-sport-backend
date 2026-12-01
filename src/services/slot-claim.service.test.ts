@@ -1,3 +1,4 @@
+import { withBranchContext } from '@/lib/branch-context'
 import { rollingBookingWindowWhere } from '@/lib/rolling-booking-window'
 import { BadRequestException } from '@/exceptions'
 import { SlotType } from '@prisma/client'
@@ -40,3 +41,28 @@ describe('claimSlotsAtomically', () => {
     ).rejects.toBeInstanceOf(BadRequestException)
   })
 })
+
+it.each(['SUPER_ADMIN', 'CASHIER', 'ADMIN'])(
+  'enforces the verified staff horizon during atomic checkout: %s',
+  async (role) => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 })
+    const now = new Date('2026-12-01T03:00:00Z')
+    await withBranchContext(
+      {
+        branchId: 'branch',
+        isAdmin: true,
+        isSuperAdmin: role === 'SUPER_ADMIN',
+        staffRole: role,
+      },
+      () =>
+        claimSlotsAtomically({ slot: { updateMany } } as never, {
+          slotIds: ['slot'],
+          type: 'COURT',
+          windowAt: now,
+        }),
+    )
+    expect(updateMany.mock.calls[0][0].where).toMatchObject(
+      rollingBookingWindowWhere(now, role),
+    )
+  },
+)

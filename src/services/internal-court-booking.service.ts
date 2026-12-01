@@ -60,7 +60,7 @@ export async function createInternalCourtBooking(
         'Slot telah melewati batas pemesanan 30 menit.',
       )
 
-    // Same atomic claim as regular checkout: branch, schedule, public horizon,
+    // Same atomic claim as regular checkout: branch, schedule, staff horizon,
     // and concurrent booking checks all apply. Any later failure rolls this back.
     await claimSlotsAtomically(tx, {
       slotIds,

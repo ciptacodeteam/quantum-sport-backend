@@ -45,3 +45,18 @@ it('bounds manual schedules by their published final slot and uses the longest a
 it('does not invent future capacity when there are no active courts', () => {
   expect(courtBookingRange([], now).endDate).toBe('2026-10-31')
 })
+
+it('keeps the public calendar short while extending staff calendars', () => {
+  const courts = [
+    { bookingWindowMonths: 1, adminBookingWindowMonths: 3, slot: [] },
+  ]
+  const now = new Date('2026-12-01T03:00:00Z')
+  expect(courtBookingRange(courts, now).endDate).toBe('2027-01-01')
+  for (const role of ['SUPER_ADMIN', 'CASHIER']) {
+    expect(courtBookingRange(courts, now, role)).toMatchObject({
+      months: 3,
+      endDate: '2027-03-01',
+    })
+  }
+  expect(courtBookingRange(courts, now, 'ADMIN').endDate).toBe('2027-01-01')
+})

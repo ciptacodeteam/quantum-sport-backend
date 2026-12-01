@@ -46,6 +46,7 @@
     "db:coach-session-pricing": "prisma db execute --schema prisma/schema.prisma --file prisma/coach-session-pricing.sql",
     "db:tariff-day-rules": "prisma db execute --schema prisma/schema.prisma --file prisma/tariff-day-rules.sql",
     "db:tariff-periods": "prisma db execute --schema prisma/schema.prisma --file prisma/tariff-periods.sql",
+    "db:admin-booking-window": "prisma db execute --schema prisma/schema.prisma --file prisma/admin-booking-window.sql",
     "db:rolling-booking-window": "prisma db execute --schema prisma/schema.prisma --file prisma/rolling-booking-window.sql",
     "db:recurring-bookings": "prisma db execute --schema prisma/schema.prisma --file prisma/recurring-bookings.sql",
     "db:admin-payment-methods": "prisma db execute --schema prisma/schema.prisma --file prisma/admin-payment-methods.sql",

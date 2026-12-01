@@ -218,6 +218,89 @@ run('rolling schedules against PostgreSQL', () => {
     )
   })
 
+  it('generates the staff window but keeps public and other staff claims restricted', async () => {
+    await asBranch(a, () =>
+      saveRollingCourtSchedule({ ...config, adminMonths: 3 }, now),
+    )
+    const slot = await db.slot.findFirstOrThrow({
+      where: {
+        courtId,
+        isAvailable: true,
+        startAt: {
+          gt: bookingWindowEnd(1, now),
+          lte: bookingWindowEnd(3, now),
+        },
+      },
+    })
+    const last = await db.slot.findFirstOrThrow({
+      where: { courtId },
+      orderBy: { startAt: 'desc' },
+    })
+    expect(dayjs(last.startAt).format('YYYY-MM-DD')).toBe(
+      dayjs(bookingWindowEnd(3, now)).format('YYYY-MM-DD'),
+    )
+    expect(
+      await db.slot.count({
+        where: { id: slot.id, ...rollingBookingWindowWhere(now) },
+      }),
+    ).toBe(0)
+    for (const role of ['ADMIN', undefined]) {
+      await expect(
+        withBranchContext(
+          {
+            branchId: a,
+            isAdmin: !!role,
+            isSuperAdmin: false,
+            staffRole: role,
+          },
+          () =>
+            db.$transaction((tx) =>
+              claimSlotsAtomically(tx, {
+                slotIds: [slot.id],
+                type: 'COURT',
+                windowAt: now,
+              }),
+            ),
+        ),
+      ).rejects.toThrow('unavailable')
+    }
+    for (const role of ['SUPER_ADMIN', 'CASHIER']) {
+      expect(
+        await db.slot.count({
+          where: { id: slot.id, ...rollingBookingWindowWhere(now, role) },
+        }),
+      ).toBe(1)
+      await withBranchContext(
+        {
+          branchId: a,
+          isAdmin: true,
+          isSuperAdmin: role === 'SUPER_ADMIN',
+          staffRole: role,
+        },
+        () =>
+          db.$transaction((tx) =>
+            claimSlotsAtomically(tx, {
+              slotIds: [slot.id],
+              type: 'COURT',
+              windowAt: now,
+            }),
+          ),
+      )
+      await db.slot.update({
+        where: { id: slot.id },
+        data: { isAvailable: true },
+      })
+    }
+    await asBranch(a, () =>
+      saveRollingCourtSchedule({ ...config, adminMonths: 1 }, now),
+    )
+    expect(
+      await db.slot.count({
+        where: { id: slot.id, ...rollingBookingWindowWhere(now, 'CASHIER') },
+      }),
+    ).toBe(0)
+  })
+
   it('allows only one simultaneous checkout to claim the same open slot', async () => {
     const slot = await db.slot.findFirstOrThrow({
       where: {

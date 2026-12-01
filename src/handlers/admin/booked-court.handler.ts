@@ -1260,7 +1260,7 @@ export const rescheduleCourtBookingHandler = factory.createHandlers(
           const claimed = await tx.slot.updateMany({
             where: {
               id: newSlot.id,
-              ...rollingBookingWindowWhere(),
+              ...rollingBookingWindowWhere(new Date(), c.get('admin')?.role),
               type: SlotType.COURT,
               isAvailable: true,
               bookingDetails: {

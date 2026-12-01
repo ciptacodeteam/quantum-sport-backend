@@ -41,7 +41,7 @@ function assertMovable(detail: Detail, now: Date) {
 
 function targetWhere(detail: Detail, now: Date): Prisma.SlotWhereInput {
   return {
-    ...rollingBookingWindowWhere(now),
+    ...rollingBookingWindowWhere(now, branchContext.getStore()?.staffRole),
     branchId: detail.booking.branchId,
     type: 'COURT',
     courtId: { not: detail.slot.courtId },

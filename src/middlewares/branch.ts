@@ -67,6 +67,7 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
             ? 'sales'
             : 'wallet',
         staffId: admin.id,
+        staffRole: staff.role,
       },
       next,
     )

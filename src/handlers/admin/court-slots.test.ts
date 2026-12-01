@@ -48,8 +48,9 @@ const slot = {
   updatedAt: new Date(),
   bookingDetails: [],
 }
-async function request(includeUnavailable?: string) {
+async function request(includeUnavailable?: string, role?: string) {
   const context = {
+    get: () => ({ role }),
     req: { valid: () => ({ includeUnavailable }) },
     var: { logger: { fatal: vi.fn() } },
     json: (body: any) => body,
@@ -169,3 +170,15 @@ it('keeps slot reads independent from coach and ballboy synchronization and stri
   expect(response.data[0].court).toMatchObject({ id: 'court', name: 'Court 1' })
   expect(response.data[0].court).not.toHaveProperty('rollingPricing')
 })
+
+it.each(['SUPER_ADMIN', 'CASHIER', 'ADMIN', undefined])(
+  'uses the authenticated role when listing slots: %s',
+  async (role) => {
+    mocks.slots.mockResolvedValue([])
+    await request(undefined, role)
+    const privileged = role === 'SUPER_ADMIN' || role === 'CASHIER'
+    expect(mocks.slots.mock.calls[0][0].where.OR[1].court.is).toEqual({
+      [privileged ? 'adminBookingWindowMonths' : 'bookingWindowMonths']: 1,
+    })
+  },
+)

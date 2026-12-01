@@ -402,6 +402,7 @@ export const getCourtBookingWindowHandler = factory.createHandlers(
       },
       select: {
         bookingWindowMonths: true,
+        adminBookingWindowMonths: true,
         slot: {
           where: {
             type: 'COURT',
@@ -414,6 +415,15 @@ export const getCourtBookingWindowHandler = factory.createHandlers(
         },
       },
     })
-    return c.json(ok(courtBookingRange(courts)), status.OK)
+    return c.json(
+      ok(
+        courtBookingRange(
+          courts,
+          new Date(),
+          c.req.path.startsWith('/admin/') ? c.get('admin')?.role : undefined,
+        ),
+      ),
+      status.OK,
+    )
   },
 )

@@ -17,6 +17,7 @@ import {
 import { applyRollingSlotRule } from '@/services/rolling-slot-rule.service'
 import {
   bookingWindowEnd,
+  rollingScheduleMonths,
   buildRollingCourtSlots,
   rollingCourtPricingSchema,
   type RollingCourtPricing,
@@ -35,8 +36,9 @@ async function generate(
     ...(court.rollingPricing as object),
     courtId: court.id,
     months: court.bookingWindowMonths,
+    adminMonths: court.adminBookingWindowMonths ?? undefined,
   })
-  const end = bookingWindowEnd(config.months, now)
+  const end = bookingWindowEnd(rollingScheduleMonths(config), now)
   const nowWall = clubNowAsWallDate(now)
   if (
     !reconfigure &&
@@ -207,6 +209,8 @@ export async function saveRollingCourtSchedule(
       where: { id: court.id },
       data: {
         bookingWindowMonths: config.months,
+        adminBookingWindowMonths:
+          config.adminMonths ?? fresh.adminBookingWindowMonths,
         rollingPricing: { ...config, bulkRules },
       },
     })
@@ -235,6 +239,7 @@ export async function saveRollingCourtSlotRule(
       ...(court.rollingPricing as object),
       courtId,
       months: court.bookingWindowMonths,
+      adminMonths: court.adminBookingWindowMonths ?? undefined,
     })
     await generate(tx, court, now)
     await tx.court.update({
@@ -251,7 +256,7 @@ export async function saveRollingCourtSlotRule(
       courtId,
       rule,
       clubNowAsWallDate(now),
-      bookingWindowEnd(config.months, now),
+      bookingWindowEnd(rollingScheduleMonths(config), now),
     )
   })
 }
@@ -270,7 +275,10 @@ export async function ensureRollingCourtSchedules(
     },
   })
   for (const court of courts) {
-    const end = bookingWindowEnd(court.bookingWindowMonths!, now)
+    const end = bookingWindowEnd(
+      Math.max(court.bookingWindowMonths!, court.adminBookingWindowMonths ?? 0),
+      now,
+    )
     if (
       court.slotsGeneratedThrough &&
       clubWallDateString(court.slotsGeneratedThrough) >= clubWallDateString(end)

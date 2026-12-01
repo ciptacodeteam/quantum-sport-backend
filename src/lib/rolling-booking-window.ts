@@ -20,6 +20,7 @@ export const rollingCourtPricingSchema = z
   .object({
     courtId: z.string().min(1),
     months: z.number().int().min(1).max(12),
+    adminMonths: z.number().int().min(1).max(12).optional(),
     days: z.array(z.number().int().min(1).max(7)).min(1).max(7),
     happyHourPrice: z.number().int().min(0).max(2147483647),
     happyHourDiscountPrice: z.number().int().min(0).max(2147483647).default(0),
@@ -49,19 +50,55 @@ export function bookingWindowEnd(months: number, now = new Date()) {
   return clubWallDayEnd(endDay)
 }
 
+export function usesAdminBookingWindow(role?: string | null) {
+  return role === 'SUPER_ADMIN' || role === 'CASHIER'
+}
+
+export function courtWindowMonths(
+  court: {
+    bookingWindowMonths: number | null
+    adminBookingWindowMonths?: number | null
+  },
+  role?: string | null,
+) {
+  return usesAdminBookingWindow(role)
+    ? (court.adminBookingWindowMonths ?? court.bookingWindowMonths)
+    : court.bookingWindowMonths
+}
+
+export function rollingScheduleMonths(config: {
+  months: number
+  adminMonths?: number
+}) {
+  return Math.max(config.months, config.adminMonths ?? config.months)
+}
+
 /** Enforce the horizon inside the same UPDATE that claims a slot. */
 export function rollingBookingWindowWhere(
   now = new Date(),
+  role?: string | null,
 ): Prisma.SlotWhereInput {
+  const publicWindow: Prisma.SlotWhereInput[] = [
+    { court: { is: { bookingWindowMonths: null } } },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      court: { is: { bookingWindowMonths: i + 1 } },
+      startAt: { lte: bookingWindowEnd(i + 1, now) },
+    })),
+  ]
   return {
     scheduleClosed: false,
-    OR: [
-      { court: { is: { bookingWindowMonths: null } } },
-      ...Array.from({ length: 12 }, (_, i) => ({
-        court: { is: { bookingWindowMonths: i + 1 } },
-        startAt: { lte: bookingWindowEnd(i + 1, now) },
-      })),
-    ],
+    OR: usesAdminBookingWindow(role)
+      ? [
+          {
+            court: { is: { adminBookingWindowMonths: null } },
+            OR: publicWindow,
+          },
+          ...Array.from({ length: 12 }, (_, i) => ({
+            court: { is: { adminBookingWindowMonths: i + 1 } },
+            startAt: { lte: bookingWindowEnd(i + 1, now) },
+          })),
+        ]
+      : publicWindow,
   }
 }
 
@@ -73,7 +110,9 @@ export function buildRollingCourtSlots(
   tariffRules: TariffRule[] = [],
   through?: Date,
 ) {
-  const end = clubWallTime(through ?? bookingWindowEnd(config.months, now))
+  const end = clubWallTime(
+    through ?? bookingWindowEnd(rollingScheduleMonths(config), now),
+  )
   const nowWall = clubNowAsWallDate(now)
   const slots: (Prisma.SlotCreateManyInput & { startAt: Date; endAt: Date })[] =
     []
