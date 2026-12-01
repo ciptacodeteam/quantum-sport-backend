@@ -18,6 +18,8 @@ vi.mock('@/services/midtrans.service', () => ({
       throw new Error('Gateway must not be used')
     }),
   },
+  resolveMidtransProfile: vi.fn(() => 'a'),
+  midtransProfileFromMeta: vi.fn(() => 'a'),
 }))
 const run = url ? describe : describe.skip
 run('branch booking HTTP integration', () => {

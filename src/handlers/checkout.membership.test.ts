@@ -53,6 +53,8 @@ vi.mock('@/lib/utils', () => ({
 }))
 vi.mock('@/services/midtrans.service', () => ({
   midtransService: mocks.gateway,
+  resolveMidtransProfile: vi.fn(() => 'a'),
+  midtransProfileFromMeta: vi.fn(() => 'a'),
 }))
 vi.mock('@/services/xendit.service', () => ({ xenditService: mocks.gateway }))
 vi.mock('@/services/notification.service', () => ({
