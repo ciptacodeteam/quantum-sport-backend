@@ -500,7 +500,7 @@ it('does not accept browser prices or combine a wallet with a single tariff', ()
   ).toBe(false)
 })
 
-it('cancels an unused package and invoice while preserving payment history', async () => {
+it('cancels unused or fully restored packages and invoices while preserving payment history', async () => {
   tx.inHouseWallet.findFirst.mockResolvedValue({
     id: 'wallet',
     totalMinutes: 300,
@@ -512,6 +512,12 @@ it('cancels an unused package and invoice while preserving payment history', asy
     { id: 'wallet' },
   )
   expect(tx.$queryRaw).toHaveBeenCalled()
+  expect(tx.inHouseWallet.findFirst).toHaveBeenCalledWith({
+    where: { id: 'wallet' },
+    include: {
+      _count: { select: { usages: { where: { restoredAt: null } } } },
+    },
+  })
   expect(tx.inHouseWallet.update).toHaveBeenCalledWith({
     where: { id: 'wallet' },
     data: { deletedAt: expect.any(Date), deletedById: 'cashier' },
@@ -526,8 +532,9 @@ it('cancels an unused package and invoice while preserving payment history', asy
 it.each([
   { remainingMinutes: 240, usages: 1 },
   { remainingMinutes: 300, usages: 1 },
+  { remainingMinutes: 240, usages: 0 },
 ])(
-  'rejects used wallets even after quota was restored: %j',
+  'rejects wallets with active usage or incomplete quota: %j',
   async ({ remainingMinutes, usages }) => {
     tx.inHouseWallet.findFirst.mockResolvedValue({
       totalMinutes: 300,
@@ -536,7 +543,7 @@ it.each([
     })
     await expect(
       cancelUnusedInHouseWallet('wallet', 'cashier'),
-    ).rejects.toThrow(/pernah dipakai/)
+    ).rejects.toThrow(/Batalkan seluruh pemakaian/)
     expect(tx.inHouseWallet.update).not.toHaveBeenCalled()
   },
 )

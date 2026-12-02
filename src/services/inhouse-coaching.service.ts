@@ -56,13 +56,15 @@ export async function saveInHousePlan(
     })
   })
 }
-/** Cancel unused quota and its invoice atomically, preserving the payment history. */
+/** Cancel unused or fully restored quota and its invoice, preserving payment history. */
 export async function cancelUnusedInHouseWallet(id: string, actorId: string) {
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM inhouse_wallets WHERE id = ${id} FOR UPDATE`
     const wallet = await tx.inHouseWallet.findFirst({
       where: { id },
-      include: { _count: { select: { usages: true } } },
+      include: {
+        _count: { select: { usages: { where: { restoredAt: null } } } },
+      },
     })
     if (!wallet) throw new NotFoundException('Paket customer tidak ditemukan.')
     if (
@@ -71,7 +73,7 @@ export async function cancelUnusedInHouseWallet(id: string, actorId: string) {
         wallet._count.usages > 0)
     )
       throw new BadRequestException(
-        'Paket yang sudah pernah dipakai tidak dapat dibatalkan.',
+        'Batalkan seluruh pemakaian dan kembalikan kuota penuh sebelum membatalkan paket.',
       )
     const cancelledAt = wallet.deletedAt ?? new Date()
     if (!wallet.deletedAt)

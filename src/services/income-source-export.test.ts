@@ -22,6 +22,30 @@ const invoice = (id: string, total: number) => ({
   status: 'PAID',
 })
 beforeEach(() => vi.clearAllMocks())
+it('exports cancelled in-house packages with zero revenue and retains their paid history', async () => {
+  mocks.invoices.mockResolvedValue([
+    {
+      ...invoice('cancelled-package', 500000),
+      status: 'CANCELLED',
+      inHouseWallet: { id: 'wallet', deletedAt: new Date() },
+    },
+    { ...invoice('active-package', 300000), inHouseWallet: { id: 'active' } },
+  ])
+  const report = await getIncomeBySourceAnalytics(start, end)
+  expect(report.summary.inHouseIncome).toBe(300000)
+  expect(report.summary.totalNetAmount).toBe(300000)
+  const book = createIncomeSourceWorkbook(report)
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+    book.Sheets['Detail transaksi'],
+  )
+  expect(rows[0]).toMatchObject({
+    Invoice: 'INV-cancelled-package',
+    Pembatalan: 'Dibatalkan',
+    Revenue: 0,
+    'Dikeluarkan karena dibatalkan': 500000,
+  })
+  expect(rows[1].Revenue).toBe(300000)
+})
 it('exports reconciled totals, cancellations, all invoice rows, numeric money and WIB dates into a real xlsx', async () => {
   mocks.invoices.mockResolvedValue([
     {

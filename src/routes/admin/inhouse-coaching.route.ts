@@ -75,7 +75,7 @@ export default createRouter()
               : {}),
           },
           include: {
-            _count: { select: { usages: true } },
+            _count: { select: { usages: { where: { restoredAt: null } } } },
             user: { select: { id: true, name: true, phone: true } },
             staff: {
               select: { id: true, name: true, coachType: true, isActive: true },

@@ -185,3 +185,10 @@ it('retains cancelled packages in history while excluding them from available bo
     invoice: { status: 'PAID' },
   })
 })
+
+it('counts only active usage so fully restored packages can be cancelled', async () => {
+  expect((await request('wallets', 'ADMIN')).status).toBe(200)
+  expect(mocks.wallets.mock.lastCall?.[0].include._count).toEqual({
+    select: { usages: { where: { restoredAt: null } } },
+  })
+})
