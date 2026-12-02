@@ -1530,6 +1530,7 @@ export const checkoutHandler = factory.createHandlers(
               amount: finalTotal,
               payerEmail: userDetails?.email || undefined,
               description: `Payment for booking ${booking.id}`,
+              branch,
               invoiceDuration: 600, // 10 minutes
               successRedirectUrl: `${env.baseUrl}/payment/success`,
               failureRedirectUrl: `${env.baseUrl}/payment/failed`,
@@ -1577,6 +1578,13 @@ export const checkoutHandler = factory.createHandlers(
               where: { id: user.id },
               select: { name: true, email: true, phone: true },
             })
+            const branchId = c.get('branchId')
+            const branch = branchId
+              ? await tx.branch.findUnique({
+                  where: { id: branchId },
+                  select: { id: true, name: true },
+                })
+              : null
             c.var.logger.info(
               `Creating Midtrans ${useSnap ? 'snap' : 'charge'} profile=${midtransProfile} channel=${channelCode} amount=${finalTotal}`,
             )

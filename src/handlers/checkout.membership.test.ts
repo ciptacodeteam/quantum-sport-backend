@@ -116,6 +116,7 @@ beforeEach(() => {
       create: vi.fn(async ({ data }) => ({ id: 'payment', ...data })),
     },
     user: { findUnique: vi.fn(async () => ({ name: 'Customer' })) },
+    branch: { findUnique: vi.fn(async () => ({ id: 'cemara', name: 'Cemara' })) },
     inventory: {
       findUnique: vi.fn(async () => ({
         id: 'towel',

@@ -108,6 +108,16 @@ export type ChargeInput = {
   tokenId?: string
   /** Defaults to profile A when omitted. */
   profile?: MidtransProfileId
+  /** Sent as custom_field1/2 so dashboard can filter per branch. */
+  branch?: { id: string; name: string } | null
+}
+
+function branchFields(branch?: ChargeInput['branch']) {
+  if (!branch) return {}
+  return {
+    custom_field1: branch.id.slice(0, 255),
+    custom_field2: branch.name.slice(0, 255),
+  }
 }
 
 export type NormalizedCharge = {
@@ -288,6 +298,7 @@ export function buildChargeBody(input: ChargeInput): MidtransBody {
       ...(input.customer?.email ? { email: input.customer.email } : {}),
       ...(phone ? { phone } : {}),
     },
+    ...branchFields(input.branch),
   }
 
   if (input.expiryMinutes && channel !== 'CARDS') {
@@ -461,6 +472,7 @@ export function buildSnapBody(input: ChargeInput): MidtransBody {
       ...(phone ? { phone } : {}),
     },
     enabled_payments: snapEnabledPayments(channel),
+    ...branchFields(input.branch),
   }
   // Midtrans Support: omit → Snap defaults secure=false (non-3DS); card pay fails.
   if (channel === 'CARDS') {

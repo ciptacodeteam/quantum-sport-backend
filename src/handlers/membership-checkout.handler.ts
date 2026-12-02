@@ -158,6 +158,13 @@ export const membershipCheckoutHandler = factory.createHandlers(
             })
             const expiryMinutes =
               channelCode === 'CARDS' ? undefined : PAYMENT_WINDOW_MINUTES
+            const branchId = c.get('branchId')
+            const branch = branchId
+              ? await tx.branch.findUnique({
+                  where: { id: branchId },
+                  select: { id: true, name: true },
+                })
+              : null
             c.var.logger.info(
               `Creating Midtrans ${useSnap ? 'snap' : 'charge'} profile=${midtransProfile} channel=${channelCode} amount=${finalTotal}`,
             )
@@ -170,6 +177,7 @@ export const membershipCheckoutHandler = factory.createHandlers(
               tokenId: useSnap ? undefined : validated.cardPayment?.tokenId,
               customer: userDetails ?? undefined,
               description: `Payment for membership ${membership.name}`,
+              branch,
             })
           } catch (errX: any) {
             const errMsg = errX?.message || 'Payment gateway error'

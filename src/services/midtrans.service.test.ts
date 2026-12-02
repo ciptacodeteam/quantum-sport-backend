@@ -214,4 +214,19 @@ describe('midtrans charge mapping', () => {
       }).credit_card,
     ).toBeUndefined()
   })
+
+  it('sends branch id/name as custom_field1/2 on charge and Snap bodies', () => {
+    const input = {
+      orderId: 'INV-1',
+      amount: 10000,
+      channelCode: 'QRIS',
+      branch: { id: 'cemara', name: 'Black Padel Cemara' },
+    }
+    const fields = { custom_field1: 'cemara', custom_field2: 'Black Padel Cemara' }
+    expect(buildChargeBody(input)).toMatchObject(fields)
+    expect(buildSnapBody(input)).toMatchObject(fields)
+    expect(
+      buildChargeBody({ ...input, branch: null }).custom_field1,
+    ).toBeUndefined()
+  })
 })
