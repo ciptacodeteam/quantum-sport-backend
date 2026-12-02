@@ -36,7 +36,11 @@ export const env = {
       merchantId: process.env.MIDTRANS_B_MERCHANT_ID ?? '',
       serverKey: process.env.MIDTRANS_B_SERVER_KEY ?? '',
       clientKey: process.env.MIDTRANS_B_CLIENT_KEY ?? '',
+      /** New-dashboard accounts sign notifications with a separate Signature Secret Key. */
+      signatureKey: process.env.MIDTRANS_B_SIGNATURE_KEY ?? '',
     },
+    /** New-dashboard sandbox keys lack the `SB-` prefix; `true` forces sandbox URLs. */
+    sandbox: process.env.MIDTRANS_SANDBOX === 'true',
     /** `snap` for Midtrans Snap popup; `core` for Core API /v2/charge. */
     checkoutMode: (process.env.MIDTRANS_CHECKOUT_MODE === 'core'
       ? 'core'

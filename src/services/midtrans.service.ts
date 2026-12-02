@@ -9,6 +9,8 @@ export type MidtransCredentials = {
   merchantId: string
   serverKey: string
   clientKey: string
+  /** Notification signature secret; empty means the server key signs. */
+  signatureKey: string
 }
 
 export function getMidtransProfile(profile: MidtransProfileId): MidtransCredentials {
@@ -18,6 +20,7 @@ export function getMidtransProfile(profile: MidtransProfileId): MidtransCredenti
       merchantId: env.midtrans.b.merchantId,
       serverKey: env.midtrans.b.serverKey,
       clientKey: env.midtrans.b.clientKey,
+      signatureKey: env.midtrans.b.signatureKey,
     }
   }
   return {
@@ -25,6 +28,7 @@ export function getMidtransProfile(profile: MidtransProfileId): MidtransCredenti
     merchantId: env.midtrans.merchantId,
     serverKey: env.midtrans.serverKey,
     clientKey: env.midtrans.clientKey,
+    signatureKey: '',
   }
 }
 
@@ -63,7 +67,11 @@ export function matchMidtransNotificationProfile(notification: {
     seen.add(id)
     const creds = getMidtransProfile(id)
     if (!creds.serverKey) continue
-    if (!validSignature(notification, creds.serverKey)) continue
+    if (
+      !validSignature(notification, creds.serverKey) &&
+      !(creds.signatureKey && validSignature(notification, creds.signatureKey))
+    )
+      continue
     if (
       creds.merchantId &&
       notification.merchant_id &&
@@ -128,7 +136,7 @@ export type NormalizedCharge = {
 type MidtransBody = Record<string, unknown>
 
 export function isSandboxKey(serverKey = env.midtrans.serverKey) {
-  return serverKey.startsWith('SB-')
+  return env.midtrans.sandbox || serverKey.startsWith('SB-')
 }
 
 export function midtransBaseUrl(serverKey = env.midtrans.serverKey) {

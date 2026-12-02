@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { env } from '@/env'
 import {
   amountsMatch,
   buildChargeBody,
@@ -54,6 +55,23 @@ describe('midtrans profile routing', () => {
     expect(
       matchMidtransNotificationProfile({ ...notice, signature_key }, 'a'),
     ).toBeNull()
+  })
+
+  it('accepts B notifications signed with the Signature Secret Key', () => {
+    const notice = { order_id: 'INV-2', status_code: '200', gross_amount: '5000.00' }
+    const secret = 'sig-secret-b'
+    const signature_key = createHash('sha512')
+      .update(`${notice.order_id}${notice.status_code}${notice.gross_amount}${secret}`)
+      .digest('hex')
+    const saved = { ...env.midtrans.b }
+    Object.assign(env.midtrans.b, { serverKey: 'Mid-server-b', signatureKey: secret })
+    try {
+      expect(
+        matchMidtransNotificationProfile({ ...notice, signature_key }, 'b')?.profile,
+      ).toBe('b')
+    } finally {
+      Object.assign(env.midtrans.b, saved)
+    }
   })
 })
 
