@@ -5,6 +5,7 @@ vi.mock('@/lib/logger', () => ({
 vi.mock('@/services/midtrans.service', () => ({
   midtransService: {},
   isPaidStatus: vi.fn(),
+  midtransProfileFromMeta: vi.fn(() => 'a'),
 }))
 vi.mock('@/services/xendit.service', () => ({ xenditService: {} }))
 import { finalizeSuccessfulPayment } from './payment-reconcile.service'

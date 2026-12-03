@@ -19,7 +19,10 @@ vi.mock('@/lib/prisma', () => ({
     $transaction: mocks.transaction,
   },
 }))
-vi.mock('@/services/midtrans.service', () => ({ midtransService: {} }))
+vi.mock('@/services/midtrans.service', () => ({
+  midtransService: {},
+  resolveMidtransProfile: vi.fn(() => 'a'),
+}))
 import { membershipCheckoutHandler } from './membership-checkout.handler'
 it('rejects offline payment IDs before creating customer membership or payment records', async () => {
   const context = {

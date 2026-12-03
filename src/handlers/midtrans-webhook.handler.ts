@@ -5,8 +5,10 @@ import { ok } from '@/lib/response'
 import {
   amountsMatch,
   isPaidStatus,
+  matchMidtransNotificationProfile,
+  midtransProfileFromMeta,
   midtransService,
-  validSignature,
+  resolveMidtransProfile,
 } from '@/services/midtrans.service'
 import {
   applyPaymentTerminalFailure,
@@ -34,27 +36,26 @@ export const midtransFinishHandler = factory.createHandlers((c) => {
 })
 
 export const midtransClientConfigHandler = factory.createHandlers(async (c) => {
-  if (!env.midtrans.clientKey) {
+  const profileQuery = c.req.query('profile')
+  // profile=a|b wins; kind=value_pack forces A even when X-Branch-ID is cemara.
+  const profile =
+    profileQuery === 'a' || profileQuery === 'b'
+      ? profileQuery
+      : resolveMidtransProfile({
+          kind: c.req.query('kind') === 'value_pack' ? 'value_pack' : 'court',
+          branchId: c.get('branchId'),
+        })
+  const config = midtransService.clientConfig(profile)
+  if (!config.clientKey) {
     return c.json({ success: false, msg: 'Payment config unavailable' }, 503)
   }
-  return c.json(ok(midtransService.clientConfig()))
+  return c.json(ok(config))
 })
 
 export const midtransWebhookHandler = factory.createHandlers(async (c) => {
   const notification = await c.req.json().catch(() => null)
   if (!notification || typeof notification !== 'object') {
     return c.json({ error: 'invalid body' }, 400)
-  }
-  if (!validSignature(notification, env.midtrans.serverKey)) {
-    c.var.logger.warn('Midtrans notification rejected: bad signature')
-    return c.json({ error: 'invalid signature' }, 403)
-  }
-  if (
-    env.midtrans.merchantId &&
-    notification.merchant_id &&
-    notification.merchant_id !== env.midtrans.merchantId
-  ) {
-    return c.json({ error: 'invalid merchant' }, 403)
   }
 
   const orderId = String(notification.order_id || '')
@@ -68,6 +69,16 @@ export const midtransWebhookHandler = factory.createHandlers(async (c) => {
       user: true,
     },
   })
+
+  const preferred = invoice?.payment
+    ? midtransProfileFromMeta(invoice.payment.meta)
+    : null
+  const matched = matchMidtransNotificationProfile(notification, preferred)
+  if (!matched) {
+    c.var.logger.warn('Midtrans notification rejected: bad signature')
+    return c.json({ error: 'invalid signature' }, 403)
+  }
+
   if (!invoice) {
     c.var.logger.warn(`Midtrans notification for unknown order ${orderId}`)
     return c.json({ received: true }, 200)
@@ -81,7 +92,7 @@ export const midtransWebhookHandler = factory.createHandlers(async (c) => {
 
   let remote
   try {
-    remote = await midtransService.getStatus(orderId)
+    remote = await midtransService.getStatus(orderId, matched.profile)
   } catch (error) {
     c.var.logger.error(`Midtrans status check failed for ${orderId}: ${error}`)
     return c.json({ error: 'status check failed' }, 500)

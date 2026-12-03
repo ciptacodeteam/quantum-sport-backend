@@ -1,6 +1,89 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { env } from '@/env'
 
+/** Midtrans merchant profile: A = Value Pack + Sparman; B = Cemara court/addons. */
+export type MidtransProfileId = 'a' | 'b'
+
+export type MidtransCredentials = {
+  profile: MidtransProfileId
+  merchantId: string
+  serverKey: string
+  clientKey: string
+  /** Notification signature secret; empty means the server key signs. */
+  signatureKey: string
+}
+
+export function getMidtransProfile(profile: MidtransProfileId): MidtransCredentials {
+  if (profile === 'b') {
+    return {
+      profile: 'b',
+      merchantId: env.midtrans.b.merchantId,
+      serverKey: env.midtrans.b.serverKey,
+      clientKey: env.midtrans.b.clientKey,
+      signatureKey: env.midtrans.b.signatureKey,
+    }
+  }
+  return {
+    profile: 'a',
+    merchantId: env.midtrans.merchantId,
+    serverKey: env.midtrans.serverKey,
+    clientKey: env.midtrans.clientKey,
+    signatureKey: '',
+  }
+}
+
+/** Value Pack → A; court/addons at cemara → B; else A. */
+export function resolveMidtransProfile(input: {
+  kind: 'value_pack' | 'court'
+  branchId?: string | null
+}): MidtransProfileId {
+  if (input.kind === 'value_pack') return 'a'
+  if (input.branchId === 'cemara') return 'b'
+  return 'a'
+}
+
+export function midtransProfileFromMeta(meta: unknown): MidtransProfileId {
+  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    const raw = (meta as Record<string, unknown>).midtrans_profile
+    if (raw === 'b') return 'b'
+  }
+  return 'a'
+}
+
+/** Prefer stored profile; if missing, try A then B signature (legacy rows). */
+export function matchMidtransNotificationProfile(notification: {
+  order_id?: string
+  status_code?: string
+  gross_amount?: string
+  signature_key?: string
+  merchant_id?: string
+}, preferred?: MidtransProfileId | null): MidtransCredentials | null {
+  const order: MidtransProfileId[] = preferred
+    ? [preferred, preferred === 'a' ? 'b' : 'a']
+    : ['a', 'b']
+  const seen = new Set<MidtransProfileId>()
+  for (const id of order) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const creds = getMidtransProfile(id)
+    if (!creds.serverKey) continue
+    if (
+      !validSignature(notification, creds.serverKey) &&
+      !(creds.signatureKey && validSignature(notification, creds.signatureKey))
+    )
+      continue
+    if (
+      creds.merchantId &&
+      notification.merchant_id &&
+      notification.merchant_id !== creds.merchantId
+    ) {
+      continue
+    }
+    return creds
+  }
+  return null
+}
+
 const VA_BANKS: Record<string, string> = {
   BCA_VIRTUAL_ACCOUNT: 'bca',
   BNI_VIRTUAL_ACCOUNT: 'bni',
@@ -23,6 +106,18 @@ export type ChargeInput = {
   description?: string
   expiryMinutes?: number
   tokenId?: string
+  /** Defaults to profile A when omitted. */
+  profile?: MidtransProfileId
+  /** Sent as custom_field1/2 so dashboard can filter per branch. */
+  branch?: { id: string; name: string } | null
+}
+
+function branchFields(branch?: ChargeInput['branch']) {
+  if (!branch) return {}
+  return {
+    custom_field1: branch.id.slice(0, 255),
+    custom_field2: branch.name.slice(0, 255),
+  }
 }
 
 export type NormalizedCharge = {
@@ -51,7 +146,7 @@ export type NormalizedCharge = {
 type MidtransBody = Record<string, unknown>
 
 export function isSandboxKey(serverKey = env.midtrans.serverKey) {
-  return serverKey.startsWith('SB-')
+  return env.midtrans.sandbox || serverKey.startsWith('SB-')
 }
 
 export function midtransBaseUrl(serverKey = env.midtrans.serverKey) {
@@ -203,6 +298,7 @@ export function buildChargeBody(input: ChargeInput): MidtransBody {
       ...(input.customer?.email ? { email: input.customer.email } : {}),
       ...(phone ? { phone } : {}),
     },
+    ...branchFields(input.branch),
   }
 
   if (input.expiryMinutes && channel !== 'CARDS') {
@@ -307,18 +403,23 @@ export function normalizeCharge(
   }
 }
 
-async function midtransRequest(method: string, path: string, body?: MidtransBody) {
-  if (!env.midtrans.serverKey) {
+async function midtransRequest(
+  method: string,
+  path: string,
+  body?: MidtransBody,
+  serverKey = env.midtrans.serverKey,
+) {
+  if (!serverKey) {
     throw new Error(
       'Payment gateway unavailable. Please try again later (missing API key).',
     )
   }
-  const response = await fetch(`${midtransBaseUrl()}${path}`, {
+  const response = await fetch(`${midtransBaseUrl(serverKey)}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      Authorization: `Basic ${Buffer.from(`${env.midtrans.serverKey}:`).toString('base64')}`,
+      Authorization: `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`,
     },
     body: body ? JSON.stringify(body) : undefined,
   })
@@ -371,6 +472,7 @@ export function buildSnapBody(input: ChargeInput): MidtransBody {
       ...(phone ? { phone } : {}),
     },
     enabled_payments: snapEnabledPayments(channel),
+    ...branchFields(input.branch),
   }
   // Midtrans Support: omit → Snap defaults secure=false (non-3DS); card pay fails.
   if (channel === 'CARDS') {
@@ -385,21 +487,24 @@ export function buildSnapBody(input: ChargeInput): MidtransBody {
   return body
 }
 
-async function snapRequest(body: MidtransBody) {
-  if (!env.midtrans.serverKey) {
+async function snapRequest(body: MidtransBody, serverKey = env.midtrans.serverKey) {
+  if (!serverKey) {
     throw new Error(
       'Payment gateway unavailable. Please try again later (missing API key).',
     )
   }
-  const response = await fetch(`${midtransSnapBaseUrl()}/snap/v1/transactions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Basic ${Buffer.from(`${env.midtrans.serverKey}:`).toString('base64')}`,
+  const response = await fetch(
+    `${midtransSnapBaseUrl(serverKey)}/snap/v1/transactions`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`,
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  })
+  )
   const json = (await response.json().catch(() => ({}))) as MidtransBody & {
     token?: string
     redirect_url?: string
@@ -414,32 +519,56 @@ async function snapRequest(body: MidtransBody) {
   return json as { token: string; redirect_url: string }
 }
 
+function requireProfile(profile: MidtransProfileId = 'a'): MidtransCredentials {
+  const creds = getMidtransProfile(profile)
+  if (!creds.serverKey) {
+    throw new Error(
+      profile === 'b'
+        ? 'Payment gateway unavailable for this branch (missing Midtrans B API key).'
+        : 'Payment gateway unavailable. Please try again later (missing API key).',
+    )
+  }
+  return creds
+}
+
+function profileMetaPatch(creds: MidtransCredentials) {
+  return {
+    midtrans_profile: creds.profile,
+    ...(creds.merchantId ? { merchant_id: creds.merchantId } : {}),
+  }
+}
+
 export const midtransService = {
   isSupported: isSupportedChannel,
   checkoutMode() {
     return env.midtrans.checkoutMode
   },
-  clientConfig() {
+  clientConfig(profile: MidtransProfileId = 'a') {
+    const creds = getMidtransProfile(profile)
+    const sandbox = isSandboxKey(creds.serverKey || env.midtrans.serverKey)
     return {
-      clientKey: env.midtrans.clientKey,
-      sandbox: isSandboxKey(),
+      clientKey: creds.clientKey,
+      sandbox,
       checkoutMode: env.midtrans.checkoutMode,
-      snapJsUrl: isSandboxKey()
+      midtransProfile: creds.profile,
+      snapJsUrl: sandbox
         ? 'https://app.sandbox.midtrans.com/snap/snap.js'
         : 'https://app.midtrans.com/snap/snap.js',
     }
   },
   async charge(input: ChargeInput) {
+    const creds = requireProfile(input.profile ?? 'a')
     const channel = input.channelCode.toUpperCase()
     const body = buildChargeBody({ ...input, channelCode: channel })
-    const json = await midtransRequest('POST', '/v2/charge', body)
+    const json = await midtransRequest('POST', '/v2/charge', body, creds.serverKey)
     assertChargeOk(json)
     return normalizeCharge(channel, json, input.amount)
   },
   async createSnapTransaction(input: ChargeInput): Promise<SnapTransaction> {
+    const creds = requireProfile(input.profile ?? 'a')
     const channel = input.channelCode.toUpperCase()
     const body = buildSnapBody(input)
-    const json = await snapRequest(body)
+    const json = await snapRequest(body, creds.serverKey)
     return {
       token: json.token,
       redirect_url: json.redirect_url,
@@ -454,6 +583,8 @@ export const midtransService = {
   async initiateCheckoutPayment(
     input: ChargeInput,
   ): Promise<CheckoutPaymentInit> {
+    const creds = requireProfile(input.profile ?? 'a')
+    const patch = profileMetaPatch(creds)
     if (env.midtrans.checkoutMode === 'snap') {
       const snap = await this.createSnapTransaction(input)
       return {
@@ -474,6 +605,7 @@ export const midtransService = {
           redirect_url: snap.redirect_url,
           request_amount: snap.request_amount,
           currency: 'IDR',
+          ...patch,
         },
       }
     }
@@ -496,21 +628,28 @@ export const midtransService = {
         currency: charge.currency,
         created: charge.created,
         redirect_url: charge.redirect_url,
+        ...patch,
       },
     }
   },
-  async getStatus(orderId: string) {
+  async getStatus(orderId: string, profile: MidtransProfileId = 'a') {
+    const creds = requireProfile(profile)
     const json = await midtransRequest(
       'GET',
       `/v2/${encodeURIComponent(orderId)}/status`,
+      undefined,
+      creds.serverKey,
     )
     if (String(json.status_code || '') === '404') return null
     return json
   },
-  async cancel(orderId: string) {
+  async cancel(orderId: string, profile: MidtransProfileId = 'a') {
+    const creds = requireProfile(profile)
     const json = await midtransRequest(
       'POST',
       `/v2/${encodeURIComponent(orderId)}/cancel`,
+      undefined,
+      creds.serverKey,
     )
     const code = String(json.status_code || '')
     if (code !== '200' && code !== '202') {

@@ -53,6 +53,8 @@ vi.mock('@/lib/utils', () => ({
 }))
 vi.mock('@/services/midtrans.service', () => ({
   midtransService: mocks.gateway,
+  resolveMidtransProfile: vi.fn(() => 'a'),
+  midtransProfileFromMeta: vi.fn(() => 'a'),
 }))
 vi.mock('@/services/xendit.service', () => ({ xenditService: mocks.gateway }))
 vi.mock('@/services/notification.service', () => ({
@@ -114,6 +116,7 @@ beforeEach(() => {
       create: vi.fn(async ({ data }) => ({ id: 'payment', ...data })),
     },
     user: { findUnique: vi.fn(async () => ({ name: 'Customer' })) },
+    branch: { findUnique: vi.fn(async () => ({ id: 'cemara', name: 'Cemara' })) },
     inventory: {
       findUnique: vi.fn(async () => ({
         id: 'towel',

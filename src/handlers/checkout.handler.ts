@@ -40,7 +40,11 @@ import {
   claimSlotsAtomically,
   releaseSlotsByIds,
 } from '@/services/slot-claim.service'
-import { midtransService } from '@/services/midtrans.service'
+import {
+  midtransProfileFromMeta,
+  midtransService,
+  resolveMidtransProfile,
+} from '@/services/midtrans.service'
 import { xenditService } from '@/services/xendit.service'
 import { zValidator } from '@hono/zod-validator'
 import {
@@ -1526,6 +1530,7 @@ export const checkoutHandler = factory.createHandlers(
               amount: finalTotal,
               payerEmail: userDetails?.email || undefined,
               description: `Payment for booking ${booking.id}`,
+              branch,
               invoiceDuration: 600, // 10 minutes
               successRedirectUrl: `${env.baseUrl}/payment/success`,
               failureRedirectUrl: `${env.baseUrl}/payment/failed`,
@@ -1548,11 +1553,10 @@ export const checkoutHandler = factory.createHandlers(
           ReturnType<typeof midtransService.initiateCheckoutPayment>
         > | null = null
         if (paymentMethod.channel) {
-          if (!env.midtrans.serverKey) {
-            throw new BadRequestException(
-              'Payment gateway unavailable. Please try again later (missing API key).',
-            )
-          }
+          const midtransProfile = resolveMidtransProfile({
+            kind: 'court',
+            branchId: c.get('branchId'),
+          })
           if (validated.cardPayment?.savedCardId) {
             throw new BadRequestException(
               'Saved card flow is not yet implemented. Please use a new card for now.',
@@ -1574,13 +1578,21 @@ export const checkoutHandler = factory.createHandlers(
               where: { id: user.id },
               select: { name: true, email: true, phone: true },
             })
+            const branchId = c.get('branchId')
+            const branch = branchId
+              ? await tx.branch.findUnique({
+                  where: { id: branchId },
+                  select: { id: true, name: true },
+                })
+              : null
             c.var.logger.info(
-              `Creating Midtrans ${useSnap ? 'snap' : 'charge'} channel=${channelCode} amount=${finalTotal}`,
+              `Creating Midtrans ${useSnap ? 'snap' : 'charge'} profile=${midtransProfile} channel=${channelCode} amount=${finalTotal}`,
             )
             paymentInit = await midtransService.initiateCheckoutPayment({
               orderId: invoiceNumber,
               amount: finalTotal,
               channelCode,
+              profile: midtransProfile,
               expiryMinutes:
                 channelCode === 'CARDS' ? undefined : PAYMENT_WINDOW_MINUTES,
               tokenId: useSnap ? undefined : validated.cardPayment?.tokenId,
@@ -1772,7 +1784,10 @@ export const cancelPaymentSessionHandler = factory.createHandlers(
             'Payment session not found or cannot be cancelled',
           )
         }
-        await midtransService.cancel(meta.order_id)
+        await midtransService.cancel(
+          meta.order_id,
+          midtransProfileFromMeta(payment?.meta),
+        )
         return c.json(
           ok(
             {

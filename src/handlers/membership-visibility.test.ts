@@ -15,7 +15,10 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/create-app', () => ({
   factory: { createHandlers: (...handlers: unknown[]) => handlers },
 }))
-vi.mock('@/services/midtrans.service', () => ({ midtransService: {} }))
+vi.mock('@/services/midtrans.service', () => ({
+  midtransService: {},
+  resolveMidtransProfile: vi.fn(() => 'a'),
+}))
 import {
   getAllMembershipHandler,
   getMembershipHandler,
