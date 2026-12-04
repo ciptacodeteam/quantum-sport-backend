@@ -10,7 +10,7 @@ import { ok } from '@/lib/response'
 import { idSchema } from '@/lib/validation'
 import { validateHook } from '@/helpers/validate-hook'
 import { zValidator } from '@hono/zod-validator'
-import { NotFoundException } from '@/exceptions'
+import { stopRecurringBooking } from '@/services/recurring-booking.service'
 
 export const listRecurringBookingsHandler = factory.createHandlers(
   async (c) => {
@@ -34,20 +34,11 @@ export const stopRecurringBookingHandler = factory.createHandlers(
   zValidator('param', idSchema, validateHook),
   async (c) => {
     const { id } = c.req.valid('param')
-    const result = await db.$transaction(async (tx) => {
-      const rule = await tx.recurringBooking.findUnique({ where: { id } })
-      if (!rule)
-        throw new NotFoundException('Aturan booking rutin tidak ditemukan.')
-      // UPDATE waits for any in-flight generator before committing the stop.
-      return tx.recurringBooking.update({
-        where: { id },
-        data: { isActive: false, stoppedAt: new Date() },
-      })
-    })
+    const result = await stopRecurringBooking(id)
     return c.json(
       ok(
         result,
-        'Perpanjangan dihentikan. Booking yang sudah dibuat tetap berlaku.',
+        'Rutin dihentikan. Booking yang belum dimulai dibatalkan dan slot dilepas.',
       ),
     )
   },

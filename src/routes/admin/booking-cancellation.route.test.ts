@@ -33,7 +33,12 @@ vi.mock('@/handlers/admin/booking.handler', () => ({
 vi.mock('@/handlers/admin/recurring-booking.handler', () => ({
   previewRecurringBookingHandler: [],
   listRecurringBookingsHandler: [],
-  stopRecurringBookingHandler: [],
+  stopRecurringBookingHandler: [
+    (c: any) => {
+      mocks.cancel()
+      return c.json({ ok: true })
+    },
+  ],
 }))
 vi.mock('@/handlers/admin/internal-court-booking.handler', () => ({
   createInternalCourtBookingHandler: [],
@@ -62,6 +67,7 @@ it.each(['ADMIN', 'SUPER_ADMIN'])(
       'bookings/booking-id/cancel',
       'booked-courts/booking-id/cancel',
       'bookings/booking-id/reject',
+      'bookings/recurring/rule-id/stop',
     ]) {
       expect(
         (
@@ -71,7 +77,7 @@ it.each(['ADMIN', 'SUPER_ADMIN'])(
         ).status,
       ).toBe(200)
     }
-    expect(mocks.cancel).toHaveBeenCalledTimes(3)
+    expect(mocks.cancel).toHaveBeenCalledTimes(4)
   },
 )
 it.each(['CASHIER', 'ADMIN_VIEWER', 'COACH', 'BALLBOY', undefined])(
@@ -81,6 +87,7 @@ it.each(['CASHIER', 'ADMIN_VIEWER', 'COACH', 'BALLBOY', undefined])(
       'bookings/booking-id/cancel',
       'booked-courts/booking-id/cancel',
       'bookings/booking-id/reject',
+      'bookings/recurring/rule-id/stop',
     ]) {
       expect(
         (

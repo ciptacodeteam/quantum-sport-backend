@@ -6,8 +6,9 @@ import { log } from '@/lib/logger'
 import { db } from '@/lib/prisma'
 import dayjs, { toClubWallDate } from '@/lib/club-time'
 import { withBranchContext } from '@/lib/branch-context'
-import { dateOnly, dateOnlyKey } from '@/lib/recurring-booking'
+import { dateOnlyKey } from '@/lib/recurring-booking'
 import {
+  stopRecurringBooking,
   createRecurringBooking,
   extendRecurringBooking,
 } from './recurring-booking.service'
@@ -375,21 +376,61 @@ run('recurring membership reservations against PostgreSQL', () => {
     })
     expect(dates.every((item) => item.date <= finite.endDate!)).toBe(true)
   })
-  it('a stopped rule creates no new reservations and leaves current bookings intact', async () => {
-    const before = await db.booking.count({ where: { branchId } })
-    await db.recurringBooking.update({
-      where: { id: seriesId },
-      data: {
-        isActive: false,
-        stoppedAt: today,
-        processedThrough: dateOnly(start),
+  it('stopping releases future slots but preserves sessions already started', async () => {
+    const atStart = new Date(`${start}T14:00:00+07:00`)
+    const future = await db.recurringBookingOccurrence.findMany({
+      where: {
+        seriesId,
+        booking: {
+          status: 'CONFIRMED',
+          details: {
+            some: {},
+            every: {
+              slot: { startAt: { gt: toClubWallDate(`${start} 14:00`) } },
+            },
+          },
+        },
       },
+      include: { booking: { include: { details: true } } },
     })
+    expect(future.length).toBeGreaterThan(0)
+    const balance = (
+      await db.membershipUser.findUniqueOrThrow({ where: { id: packId } })
+    ).remainingSessions
+    const before = await db.booking.count({ where: { branchId } })
+    await asBranch(() => stopRecurringBooking(seriesId, atStart))
+    await asBranch(() => stopRecurringBooking(seriesId, atStart))
     await asBranch(() => extendRecurringBooking(seriesId, today))
     expect(await db.booking.count({ where: { branchId } })).toBe(before)
+    for (const occurrence of future) {
+      expect(
+        (
+          await db.booking.findUniqueOrThrow({
+            where: { id: occurrence.bookingId! },
+          })
+        ).status,
+      ).toBe('CANCELLED')
+      for (const detail of occurrence.booking!.details)
+        expect(
+          (await db.slot.findUniqueOrThrow({ where: { id: detail.slotId } }))
+            .isAvailable,
+        ).toBe(true)
+    }
+    expect(
+      (await db.membershipUser.findUniqueOrThrow({ where: { id: packId } }))
+        .remainingSessions,
+    ).toBe(balance)
+    expect(
+      (await db.booking.findUniqueOrThrow({ where: { id: initialBooking } }))
+        .status,
+    ).toBe('CONFIRMED')
     expect(
       (await db.slot.findUniqueOrThrow({ where: { id: initialSlot } }))
         .isAvailable,
+    ).toBe(false)
+    expect(
+      (await db.recurringBooking.findUniqueOrThrow({ where: { id: seriesId } }))
+        .isActive,
     ).toBe(false)
   })
 })

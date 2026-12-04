@@ -30,8 +30,20 @@ jadwal. Jika satu slot sesi bentrok, seluruh sesi dilewati dan alasan tercatat;
 sistem tidak merebut slot atau mengulang sesi yang sengaja dibatalkan.
 
 Admin dapat membuka Kelola booking rutin membership untuk melihat aturan dan
-sesi yang dilewati, serta menghentikan penambahan jadwal. Booking yang sudah
-dibentuk tetap berlaku dan harus dibatalkan secara terpisah bila diperlukan.
+sesi yang dilewati, serta memilih **Hentikan perpanjangan**. Aksi ini menghentikan
+penambahan jadwal dan membatalkan booking CONFIRMED yang seluruh slot lapangannya
+belum dimulai (WIB), termasuk layanan tambahan, invoice, dan payment-nya. Slot
+dilepas selama tidak ditutup atau dipakai booking lain. Sesi yang sudah dimulai
+tetap berlaku. Tidak ada fitur jeda/lanjutkan; penghentian bersifat permanen.
+Aturan durasi tetap yang seluruh jadwalnya sudah dibuat juga dapat dihentikan.
+Pembatalan dan status aturan disimpan dalam satu transaksi dengan urutan lock
+wallet → aturan → booking, sama dengan scheduler dan potongan kuota. Booking
+historis yang menggabungkan beberapa sesi/aturan perlu dipisahkan terlebih dahulu;
+seluruh proses ditolak agar sesi lain tidak ikut dibatalkan.
+Endpoint `PUT /bookings/recurring/:id/stop` hanya untuk ADMIN/SUPER_ADMIN pada
+cabang aktif. Aturan yang sudah dihentikan tidak diubah otomatis saat deploy;
+pemanggilan ulang endpoint stop membatalkan sisa booking yang belum dimulai.
+Perubahan ini tidak memerlukan migrasi database tambahan.
 Pembatalan sebelum jam mulai tidak mengurangi kuota; pembatalan admin setelah
 pemotongan mengikuti mekanisme pengembalian kuota yang sudah ada.
 
@@ -78,4 +90,4 @@ Payload customer dapat mengirim `membershipUserIds` (pilihan paket) bersama `mem
 
 Setiap sumber potongan dicatat di ledger. Pembatalan dan hold kedaluwarsa mengembalikan kuota masing-masing paket sekali saja; pembayaran terlambat mencoba mengambil kembali kuota dari paket-paket yang sama. Reschedule memeriksa aturan jam semua paket yang membiayai slot. Booking historis tanpa ledger tetap memakai mekanisme lama. Pilihan customer untuk booking biasa tidak mengubah jadwal rutin admin.
 
-Pemakaian Value Pack pada checkout customer bersifat opt-in: tidak ada paket yang dicentang saat halaman dibuka, dan `useMembership` default `false` pada API customer. Tanpa pilihan tersebut, booking memakai harga reguler dan tidak mengurangi kuota. Payload `recurringBooking` ditolak pada API customer; pembuatan/pratinjau/pengelolaan pengulangan hanya melalui endpoint admin dengan autentikasi staff. Scheduler memeriksa ulang relasi recurring occurrence di dalam transaksi sebelum mendebit; kepemilikan paket saja tidak memicu potongan otomatis. Status aktif booking yang sudah dikonfirmasi tetap menentukan pemotongan; penghentian perpanjangan aturan tidak membatalkan booking rutin yang sudah terbuat.
+Pemakaian Value Pack pada checkout customer bersifat opt-in: tidak ada paket yang dicentang saat halaman dibuka, dan `useMembership` default `false` pada API customer. Tanpa pilihan tersebut, booking memakai harga reguler dan tidak mengurangi kuota. Payload `recurringBooking` ditolak pada API customer; pembuatan/pratinjau/pengelolaan pengulangan hanya melalui endpoint admin dengan autentikasi staff. Scheduler memeriksa ulang relasi recurring occurrence di dalam transaksi sebelum mendebit; kepemilikan paket saja tidak memicu potongan otomatis. Status aktif booking yang sudah dikonfirmasi tetap menentukan pemotongan; penghentian perpanjangan membatalkan booking yang belum dimulai; sesi yang sudah dimulai tetap mengikuti pemotongan normal.

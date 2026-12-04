@@ -31,7 +31,11 @@ const adminBookingRoute = createRouter()
   .get('/export/excel', ...exportBookingTransactionsToExcelHandler)
   .post('/recurring/preview', ...previewRecurringBookingHandler)
   .get('/recurring', ...listRecurringBookingsHandler)
-  .put('/recurring/:id/stop', ...stopRecurringBookingHandler)
+  .put(
+    '/recurring/:id/stop',
+    requireAnyAdminRole(['ADMIN']),
+    ...stopRecurringBookingHandler,
+  )
   .get('/:id', ...getBookingTransactionDetailHandler)
   .put('/:id/description', ...updateBookingDescriptionHandler)
   .put('/:id/approve', ...approveBookingTransactionHandler)

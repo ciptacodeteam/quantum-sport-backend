@@ -4,28 +4,36 @@ import { restoreMembershipSessionsForCancelledBooking } from '@/services/members
 
 type Tx = Prisma.TransactionClient
 
-/**
- * Cancel a HOLD booking once and release its court/coach/ballboy slots,
- * restore inventory, and restore membership sessions when applicable.
- *
- * Idempotent: if the booking is no longer HOLD, resources are left untouched.
- */
+/** Cancel a HOLD once; existing expiry/webhook callers keep their status guard. */
 export async function cancelHoldBookingAndReleaseResources(
+  tx: Tx,
+  input: { bookingId: string; reason: string; now?: Date },
+) {
+  return cancelBookingAndReleaseResources(tx, {
+    ...input,
+    expectedStatus: BookingStatus.HOLD,
+  })
+}
+
+/** Caller locks the wallet and booking before cancelling a confirmed booking. */
+export async function cancelBookingAndReleaseResources(
   tx: Tx,
   {
     bookingId,
     reason,
+    expectedStatus,
     now = new Date(),
   }: {
     bookingId: string
     reason: string
+    expectedStatus: 'HOLD' | 'CONFIRMED'
     now?: Date
   },
 ): Promise<{ cancelled: boolean }> {
   const cancelledBooking = await tx.booking.updateMany({
     where: {
       id: bookingId,
-      status: BookingStatus.HOLD,
+      status: expectedStatus,
     },
     data: {
       status: BookingStatus.CANCELLED,

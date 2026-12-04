@@ -6,8 +6,13 @@ import {
 import { chargeDueRecurringMembershipSessions } from './recurring-membership-usage.service'
 import type { Prisma } from '@prisma/client'
 import { db } from '@/lib/prisma'
-import dayjs, { clubWallDateString, clubWallTime } from '@/lib/club-time'
-import { BadRequestException } from '@/exceptions'
+import dayjs, {
+  clubWallDateString,
+  clubWallTime,
+  clubNowAsWallDate,
+} from '@/lib/club-time'
+import { BadRequestException, NotFoundException } from '@/exceptions'
+import { cancelBookingAndReleaseResources } from './booking-cancel.service'
 import { bookingWindowEnd } from '@/lib/rolling-booking-window'
 import { bookableCourtWhere } from '@/lib/court-branch-policy'
 import { branchContext, withBranchContext } from '@/lib/branch-context'
@@ -375,4 +380,67 @@ export async function ensureRecurringBookings(now = new Date()) {
     }
   }
   await chargeDueRecurringMembershipSessions(now)
+}
+
+/** Authorize first, then serialize with scheduler and quota charging: wallet → rule → booking. */
+export async function stopRecurringBooking(seriesId: string, now = new Date()) {
+  const allowed = await db.recurringBooking.findUnique({
+    where: { id: seriesId },
+  })
+  if (!allowed)
+    throw new NotFoundException('Aturan booking rutin tidak ditemukan.')
+  return db.$transaction(async (tx) => {
+    await lockCustomerWallet(tx, allowed.userId)
+    await tx.$queryRaw`SELECT id FROM recurring_bookings WHERE id = ${seriesId} FOR UPDATE`
+    const current = await tx.recurringBooking.findUniqueOrThrow({
+      where: { id: seriesId },
+    })
+    const rule = await tx.recurringBooking.update({
+      where: { id: seriesId },
+      data: { isActive: false, stoppedAt: current.stoppedAt ?? now },
+    })
+    const occurrences = await tx.recurringBookingOccurrence.findMany({
+      where: {
+        seriesId,
+        booking: {
+          status: 'CONFIRMED',
+          details: {
+            some: {},
+            every: { slot: { startAt: { gt: clubNowAsWallDate(now) } } },
+          },
+        },
+      },
+      include: { booking: { include: { recurringOccurrences: true } } },
+    })
+    const reason = 'Booking rutin dihentikan oleh admin.'
+    for (const occurrence of occurrences) {
+      const booking = occurrence.booking!
+      // Do not cancel unrelated sessions in legacy shared bookings.
+      if (booking.recurringOccurrences.length !== 1)
+        throw new BadRequestException(
+          'Booking gabungan perlu dipisahkan sebelum rutin dapat dihentikan.',
+        )
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${booking.id} FOR UPDATE`
+      const { cancelled } = await cancelBookingAndReleaseResources(tx, {
+        bookingId: booking.id,
+        reason,
+        expectedStatus: 'CONFIRMED',
+        now,
+      })
+      if (!cancelled) continue
+      await tx.invoice.updateMany({
+        where: { bookingId: booking.id },
+        data: { status: 'CANCELLED', cancelledAt: now },
+      })
+      await tx.payment.updateMany({
+        where: { invoice: { bookingId: booking.id } },
+        data: { status: 'CANCELLED', cancelledAt: now },
+      })
+      await tx.recurringBookingOccurrence.update({
+        where: { id: occurrence.id },
+        data: { reason },
+      })
+    }
+    return rule
+  })
 }
