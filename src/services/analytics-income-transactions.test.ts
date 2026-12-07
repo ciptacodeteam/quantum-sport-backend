@@ -483,3 +483,31 @@ it.each(['PAID', 'CANCELLED'])(
     })
   },
 )
+
+it('separates discounted booking income without counting it again as cashier income', async () => {
+  mocks.invoices.mockResolvedValue([
+    {
+      ...invoice('discount', 100000),
+      booking: {
+        id: 'discount-booking',
+        cashierId: 'staff',
+        courtDiscountPerHour: 50000,
+      },
+    },
+    {
+      ...invoice('regular', 200000),
+      booking: { id: 'regular-booking', cashierId: 'staff' },
+    },
+  ])
+  const data = await getIncomeBySourceAnalytics(start, end)
+  expect(data.summary).toMatchObject({
+    discountedBookingIncome: 100000,
+    cashierBookingIncome: 200000,
+    totalIncome: 300000,
+  })
+  expect(data.bySource.CustomerDiscount).toMatchObject({
+    count: 1,
+    total: 100000,
+  })
+  expect(data.transactions[0].source).toBe('CustomerDiscount')
+})

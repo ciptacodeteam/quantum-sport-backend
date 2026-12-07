@@ -56,6 +56,13 @@ const adminCheckoutSchema = z
     phone: z.string().min(5).optional(),
     totalHours: z.number().positive(),
     expectedTotal: z.number().int().nonnegative().optional(),
+    courtDiscountPerHour: z
+      .number()
+      .int()
+      .min(0)
+      .max(2147483647)
+      .optional()
+      .default(0),
     courtSlots: z.array(z.string()).optional(),
     coachSlots: z.array(z.string()).optional(),
     coachSettlements: z
@@ -298,6 +305,7 @@ export const adminCheckoutHandler = factory.createHandlers(
       name,
       phone,
       totalHours,
+      courtDiscountPerHour,
       courtSlots: rawCourtSlots,
       coachSlots: rawCoachSlots,
       coachGroups,
@@ -935,6 +943,43 @@ export const adminCheckoutHandler = factory.createHandlers(
             totalPrice -= discount
             courtDiscountPrice -= discount
           }
+        }
+
+        if (courtDiscountPerHour > 0) {
+          if (
+            activeMembership ||
+            recurringBooking ||
+            inHouseSelections?.length ||
+            !selectedCourtSlots.length
+          )
+            throw new BadRequestException(
+              'Diskon per jam hanya untuk booking lapangan tanpa membership atau paket in-house.',
+            )
+          let appliedDiscount = 0
+          for (const slot of selectedCourtSlots) {
+            const detail = await tx.bookingDetail.findFirstOrThrow({
+              where: { bookingId: booking.id, slotId: slot.id },
+            })
+            const discount = Math.min(
+              detail.discountPrice,
+              Math.round(
+                courtDiscountPerHour *
+                  Math.max(0, (+slot.endAt - +slot.startAt) / 3600000),
+              ),
+            )
+            await tx.bookingDetail.update({
+              where: { id: detail.id },
+              data: { discountPrice: { decrement: discount } },
+            })
+            totalPrice -= discount
+            courtDiscountPrice -= discount
+            appliedDiscount += discount
+          }
+          if (appliedDiscount > 0)
+            await tx.booking.update({
+              where: { id: booking.id },
+              data: { courtDiscountPerHour },
+            })
         }
 
         // Ballboys

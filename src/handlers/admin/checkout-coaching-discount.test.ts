@@ -1117,3 +1117,43 @@ it('starts a routine on the next purchase when the old quota is already spent', 
     }),
   )
 })
+
+it.each([2, 3, 4])(
+  'saves hourly discount for a %i-hour court and charges the reduced invoice',
+  async (hours) => {
+    mocks.payload.coachSlots = []
+    mocks.payload.courtDiscountPerHour = 50000
+    const [court] = await mocks.tx.slot.findMany({ where: { type: 'COURT' } })
+    court.endAt = new Date(+court.startAt + hours * 3600000)
+    court.price = hours * 200000
+    mocks.tx.bookingDetail.findFirstOrThrow = vi
+      .fn()
+      .mockResolvedValue({ id: 'detail', discountPrice: court.price })
+    await checkout()
+    expect(mocks.tx.bookingDetail.update).toHaveBeenCalledWith({
+      where: { id: 'detail' },
+      data: { discountPrice: { decrement: hours * 50000 } },
+    })
+    expect(mocks.tx.booking.update).toHaveBeenCalledWith({
+      where: { id: 'booking' },
+      data: { courtDiscountPerHour: 50000 },
+    })
+    expect(mocks.tx.invoice.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ total: hours * 150000 }),
+      }),
+    )
+  },
+)
+it('caps manual discount after the coaching discount without discounting the coach', async () => {
+  mocks.payload.courtDiscountPerHour = 500000
+  mocks.tx.bookingDetail.findFirstOrThrow = vi
+    .fn()
+    .mockResolvedValue({ id: 'detail', discountPrice: 105000 })
+  await checkout()
+  expect(mocks.tx.invoice.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ total: 200000 }),
+    }),
+  )
+})

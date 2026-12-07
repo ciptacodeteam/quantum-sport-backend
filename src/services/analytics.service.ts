@@ -344,6 +344,7 @@ export async function getIncomeBySourceAnalytics(
 
   // Separate by source and account for processing fees
   let onlineBookingIncome = 0
+  let discountedBookingIncome = 0
   let cashierBookingIncome = 0
   let classBookingIncome = 0
   let membershipIncome = 0
@@ -374,10 +375,17 @@ export async function getIncomeBySourceAnalytics(
 
     // Court booking income
     if (invoice.booking) {
-      const src = invoice.booking.cashierId ? 'Cashier' : 'Online'
+      const src =
+        invoice.booking.courtDiscountPerHour > 0
+          ? 'CustomerDiscount'
+          : invoice.booking.cashierId
+            ? 'Cashier'
+            : 'Online'
       // processingFee and netAmount already computed above
 
-      if (src === 'Cashier') {
+      if (src === 'CustomerDiscount') {
+        discountedBookingIncome += netAmount
+      } else if (src === 'Cashier') {
         cashierBookingIncome += netAmount
       } else {
         onlineBookingIncome += netAmount
@@ -474,6 +482,7 @@ export async function getIncomeBySourceAnalytics(
 
   const totalIncome =
     onlineBookingIncome +
+    discountedBookingIncome +
     cashierBookingIncome +
     classBookingIncome +
     membershipIncome +
@@ -489,6 +498,7 @@ export async function getIncomeBySourceAnalytics(
       totalExcludedAmount,
       onlineBookingIncome,
       cashierBookingIncome,
+      discountedBookingIncome,
       classBookingIncome,
       membershipIncome,
       inHouseIncome,
@@ -531,9 +541,11 @@ export async function getIncomeBySourceAnalytics(
       customerName: invoice.user?.name ?? 'Customer tidak tersedia',
       branchName: invoice.branch?.name ?? invoice.branchId,
       source: invoice.booking
-        ? invoice.booking.cashierId
-          ? 'Cashier'
-          : 'Online'
+        ? invoice.booking.courtDiscountPerHour > 0
+          ? 'CustomerDiscount'
+          : invoice.booking.cashierId
+            ? 'Cashier'
+            : 'Online'
         : invoice.classBooking
           ? 'Class Bookings'
           : invoice.membershipUser
@@ -581,7 +593,7 @@ export async function getPaymentMethodAnalytics(
           branchId: true,
           branch: { select: { name: true } },
           user: { select: { name: true } },
-          booking: { select: { cashierId: true } },
+          booking: { select: { cashierId: true, courtDiscountPerHour: true } },
           classBookingId: true,
           membershipUserId: true,
           inHouseWalletId: true,
@@ -634,9 +646,11 @@ export async function getPaymentMethodAnalytics(
       customerName: invoice.user?.name ?? 'Customer tidak tersedia',
       branchName: invoice.branch?.name ?? invoice.branchId,
       source: invoice.booking
-        ? invoice.booking.cashierId
-          ? 'Cashier'
-          : 'Online'
+        ? invoice.booking.courtDiscountPerHour > 0
+          ? 'CustomerDiscount'
+          : invoice.booking.cashierId
+            ? 'Cashier'
+            : 'Online'
         : invoice.classBookingId
           ? 'Class Bookings'
           : invoice.membershipUserId

@@ -522,6 +522,7 @@ model Invoice {
 // Booking (Courts + optional add-ons)
 // ------------------------------
 model Booking {
+  courtDiscountPerHour Int @default(0) @db.Integer
   purpose                BookingPurpose @default(REGULAR)
   activityName           String?
   branchId               String        @default("cemara")
