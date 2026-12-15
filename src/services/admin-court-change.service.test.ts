@@ -161,7 +161,7 @@ it.each([
   ['unconfirmed', { status: 'HOLD' }],
   ['unpaid', { invoice: { status: 'PENDING' } }],
   ['missing invoice', { invoice: null }],
-  ['internal', { purpose: 'EVENT' }],
+  ['free event', { purpose: 'EVENT', invoice: null }],
 ])('rejects %s bookings before claiming any target', async (_name, patch) => {
   const detail = source()
   mocks.detail.mockResolvedValue({
@@ -404,4 +404,10 @@ it('keeps the 30-minute cutoff for Training Coach moves', async () => {
     ),
   ).rejects.toMatchObject({ status: 400 })
   expect(mocks.slots).not.toHaveBeenCalled()
+})
+
+it('allows paid events to move courts like regular bookings', async () => {
+  const detail = source()
+  mocks.detail.mockResolvedValue({ ...detail, booking: { ...detail.booking, purpose: 'EVENT' } })
+  await expect(execute()).resolves.toMatchObject({ slotId: 'new' })
 })

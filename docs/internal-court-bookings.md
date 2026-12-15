@@ -2,8 +2,11 @@
 
 Admin uses the existing Booking Lapangan screen and selects the court slots as
 usual. A customer or walk-in responsible contact is optional. Choose **Training Coach**
-or **Event**, fill the coach/event name, then **Simpan Booking**. These bookings
-skip add-ons and payment. No check-in or attendance feature is involved.
+or **Event** and fill the coach/event name. Training Coach and events marked
+**Event gratis** use **Simpan Booking** and skip payment. Paid events follow the
+regular checkout, including customer selection, hourly court discount, invoice,
+payment and revenue reporting. Free events and existing internal events remain
+without invoice or revenue. No check-in or attendance feature is involved.
 
 `POST /admin/bookings/internal` accepts `purpose` (`COACH_TRAINING` or `EVENT`),
 `activityName`, `courtSlots`, optional `userId` or walk-in `name` and `phone`, and optional

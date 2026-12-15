@@ -138,7 +138,7 @@ export function buildServiceIncome(
       !invoice.paidAt ||
       !booking ||
       booking.status !== 'CONFIRMED' ||
-      booking.purpose !== 'REGULAR'
+      !['REGULAR', 'EVENT'].includes(booking.purpose)
     )
       continue
     const charge = readRescheduleCharge(invoice.payment?.meta)
@@ -391,7 +391,7 @@ export async function getServiceIncome(
       wallet: { deletedAt: null, invoice: { is: { status: 'PAID' } } },
       bookingCoach: {
         status: 'CONFIRMED',
-        booking: { status: 'CONFIRMED', purpose: 'REGULAR' },
+        booking: { status: 'CONFIRMED', purpose: { in: ['REGULAR', 'EVENT'] } },
         slot: {
           startAt: {
             gte: clubNowAsWallDate(startDate),
@@ -425,7 +425,7 @@ export async function getServiceIncome(
       bookingCoachType: { name: INHOUSE_COACH_TYPE },
       booking: {
         status: 'CONFIRMED',
-        purpose: 'REGULAR',
+        purpose: { in: ['REGULAR', 'EVENT'] },
         invoice: { is: { status: 'PAID' } },
       },
       slot: {
@@ -526,7 +526,7 @@ export async function getServiceIncome(
       booking: {
         is: {
           status: 'CONFIRMED',
-          purpose: 'REGULAR',
+          purpose: { in: ['REGULAR', 'EVENT'] },
           OR: [
             { coaches: { some: {} } },
             { ballboys: { some: {} } },

@@ -24,7 +24,8 @@ const conflict = () =>
 
 function assertMovable(detail: Detail, now: Date) {
   const paidRegular =
-    detail.booking.purpose === 'REGULAR' &&
+    (detail.booking.purpose === 'REGULAR' ||
+      detail.booking.purpose === 'EVENT') &&
     detail.booking.invoice?.status === 'PAID'
   const training = detail.booking.purpose === 'COACH_TRAINING'
   if (detail.booking.status !== 'CONFIRMED' || (!paidRegular && !training))

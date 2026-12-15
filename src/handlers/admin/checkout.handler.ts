@@ -50,6 +50,8 @@ import { z } from 'zod'
 
 const adminCheckoutSchema = z
   .object({
+    purpose: z.literal('EVENT').optional(),
+    activityName: z.string().trim().min(1).max(200).optional(),
     paymentMethodId: z.string().min(1).optional(),
     userId: z.string().optional(),
     name: z.string().min(1).optional(),
@@ -300,6 +302,8 @@ export const adminCheckoutHandler = factory.createHandlers(
   zValidator('json', adminCheckoutSchema, validateHook),
   async (c) => {
     const {
+      purpose,
+      activityName,
       paymentMethodId,
       userId: inputUserId,
       name,
@@ -318,6 +322,10 @@ export const adminCheckoutHandler = factory.createHandlers(
       ballboySlots: rawBallboySlots,
       inventories,
     } = c.req.valid('json') as AdminCheckoutSchema
+    if (purpose === 'EVENT' && !activityName)
+      throw new BadRequestException('Isi nama event terlebih dahulu.')
+    if (purpose === 'EVENT' && recurringBooking)
+      throw new BadRequestException('Booking rutin tidak tersedia untuk event.')
     const courtSlots = uniqueSlotIds(rawCourtSlots)
     const inHouseSelections = c.req.valid('json').inHouseSelections
     if (
@@ -514,6 +522,7 @@ export const adminCheckoutHandler = factory.createHandlers(
         const booking = await tx.booking.create({
           data: {
             userId: resolvedUserId!,
+            ...(purpose === 'EVENT' ? { purpose, activityName } : {}),
             status: BookingStatus.CONFIRMED,
             totalPrice: 0,
             processingFee: 0,

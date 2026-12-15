@@ -292,7 +292,7 @@ it('queries the same branch-scoped paid invoice set by payment date, not session
     booking: {
       is: {
         status: 'CONFIRMED',
-        purpose: 'REGULAR',
+        purpose: { in: ['REGULAR', 'EVENT'] },
         OR: [
           { coaches: { some: {} } },
           { ballboys: { some: {} } },
@@ -725,7 +725,10 @@ it('reports in-house usage separately by session date without adding package all
         wallet: { deletedAt: null, invoice: { is: { status: 'PAID' } } },
         bookingCoach: {
           status: 'CONFIRMED',
-          booking: { status: 'CONFIRMED', purpose: 'REGULAR' },
+          booking: {
+            status: 'CONFIRMED',
+            purpose: { in: ['REGULAR', 'EVENT'] },
+          },
           slot: {
             startAt: {
               gte: new Date('2026-11-10T00:00:00Z'),
@@ -817,7 +820,7 @@ it('includes paid hourly in-house customers without a package and avoids duplica
         bookingCoachType: { name: 'Coaching In-house' },
         booking: {
           status: 'CONFIRMED',
-          purpose: 'REGULAR',
+          purpose: { in: ['REGULAR', 'EVENT'] },
           invoice: { is: { status: 'PAID' } },
         },
       }),

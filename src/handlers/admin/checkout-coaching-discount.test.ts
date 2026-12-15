@@ -1157,3 +1157,29 @@ it('caps manual discount after the coaching discount without discounting the coa
     }),
   )
 })
+
+it('records a paid event with its hourly discount and invoice', async () => {
+  Object.assign(mocks.payload, {
+    purpose: 'EVENT',
+    activityName: 'Turnamen',
+    coachSlots: [],
+    courtDiscountPerHour: 30000,
+  })
+  mocks.tx.bookingDetail.findFirstOrThrow = vi
+    .fn()
+    .mockResolvedValue({ id: 'detail', discountPrice: 150000 })
+  await checkout()
+  expect(mocks.tx.booking.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        purpose: 'EVENT',
+        activityName: 'Turnamen',
+      }),
+    }),
+  )
+  expect(mocks.tx.invoice.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ total: 120000, status: 'PAID' }),
+    }),
+  )
+})

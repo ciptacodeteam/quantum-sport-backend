@@ -433,6 +433,7 @@ it('excludes event and training reservations from every performance metric, cate
   const internal = ['EVENT', 'COACH_TRAINING'].map((purpose, index) =>
     booking({
       purpose,
+      invoice: null,
       id: `internal-${index}`,
       createdAt: regular.createdAt,
       courtDiscountPrice: 900000,
@@ -472,7 +473,14 @@ it('excludes event and training reservations from every performance metric, cate
   const report = await getCourtPerformance('2026-10-01', '2026-10-01')
   expect(mocks.bookings.mock.calls.at(-1)![0].where).toMatchObject({
     status: 'CONFIRMED',
-    purpose: 'REGULAR',
+    AND: [
+      {
+        OR: [
+          { purpose: 'REGULAR' },
+          { purpose: 'EVENT', invoice: { is: { status: 'PAID' } } },
+        ],
+      },
+    ],
   })
   expect(
     mocks.slots.mock.calls.at(-1)![0].select.bookingDetails.where.booking,
@@ -485,7 +493,11 @@ it.each(['EVENT', 'COACH_TRAINING'] as const)(
   'returns no customer revenue or playing metrics for an internal-only %s period',
   async (purpose) => {
     mocks.bookings.mockResolvedValue([
-      booking({ purpose, createdAt: new Date('2026-09-30T18:00:00Z') }),
+      booking({
+        purpose,
+        invoice: null,
+        createdAt: new Date('2026-09-30T18:00:00Z'),
+      }),
     ])
     const report = await getCourtPerformance('2026-10-01', '2026-10-01')
     expect(report.rows).toEqual([])
@@ -535,4 +547,10 @@ it('flags an unknown historical quota rather than valuing hours using the edited
     membershipAllocation: 0,
     unvaluedMembershipHours: 1,
   })
+})
+
+it('includes paid events in court revenue', async () => {
+  mocks.bookings.mockResolvedValue([booking({ purpose: 'EVENT' })])
+  const report = await getCourtPerformance('2026-10-01', '2026-10-01')
+  expect(report.summary.revenue).toBe(200000)
 })

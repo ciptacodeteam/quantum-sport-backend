@@ -104,7 +104,14 @@ export async function getCourtPerformance(
     db.booking.findMany({
       where: {
         status: 'CONFIRMED',
-        purpose: 'REGULAR',
+        AND: [
+          {
+            OR: [
+              { purpose: 'REGULAR' },
+              { purpose: 'EVENT', invoice: { is: { status: 'PAID' } } },
+            ],
+          },
+        ],
         ...(courtId ? { details: { some: { slot: { courtId } } } } : {}),
         OR: [
           {
@@ -120,10 +127,11 @@ export async function getCourtPerformance(
     getTariffPeriods(),
     db.membership.findMany({ orderBy: { sequence: 'asc' } }),
   ])
-  // Event/training reservations block availability, but are not customer sales
-  // or playing activity in this report (including all export aggregates).
+  // Free event and training reservations block availability without revenue.
   const bookings = loadedBookings.filter(
-    (booking) => booking.purpose === 'REGULAR',
+    (booking) =>
+      booking.purpose === 'REGULAR' ||
+      (booking.purpose === 'EVENT' && booking.invoice?.status === 'PAID'),
   )
   const now = clubNowAsWallDate()
   const createdBookingHours = bookings

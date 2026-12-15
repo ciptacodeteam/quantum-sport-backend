@@ -992,7 +992,8 @@ export const rescheduleCourtBookingHandler = factory.createHandlers(
 
           const isInternalBooking =
             bookingDetail.booking.purpose === 'COACH_TRAINING' ||
-            bookingDetail.booking.purpose === 'EVENT'
+            (bookingDetail.booking.purpose === 'EVENT' &&
+              !bookingDetail.booking.invoice)
 
           if (bookingDetail.booking.status !== BookingStatus.CONFIRMED) {
             throw new BadRequestException(
