@@ -554,3 +554,27 @@ it('includes paid events in court revenue', async () => {
   const report = await getCourtPerformance('2026-10-01', '2026-10-01')
   expect(report.summary.revenue).toBe(200000)
 })
+
+it('classifies a corrected membership as manually paid, not complimentary, without inventing revenue', async () => {
+  mocks.bookings.mockResolvedValue([
+    booking({
+      courtDiscountPrice: 0,
+      totalPrice: 45000,
+      adminNote: '[MEMBERSHIP_CORRECTION] {\"sessions\":1}',
+    }),
+  ])
+  const report = await getCourtPerformance('2026-10-01', '2026-10-01')
+  expect(report.rows[0]).toMatchObject({
+    categoryId: 'regular:happyHour',
+    category: 'Non-membership · Happy Hour',
+    revenue: 0,
+  })
+  expect(report.summary.nonMembershipHours).toBe(1)
+})
+it('continues to classify zero-priced regular bookings as complimentary', async () => {
+  mocks.bookings.mockResolvedValue([
+    booking({ courtDiscountPrice: 0, totalPrice: 0 }),
+  ])
+  const report = await getCourtPerformance('2026-10-01', '2026-10-01')
+  expect(report.rows[0].categoryId).toBe('complimentary')
+})

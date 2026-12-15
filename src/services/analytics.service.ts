@@ -538,6 +538,7 @@ export async function getIncomeBySourceAnalytics(
       ...incomeRevenue(invoice),
       revenueBreakdown: incomeBreakdown(invoice),
       reschedule: lastRescheduleAudit(invoice.booking?.adminNote),
+      membershipCorrection: /^\[MEMBERSHIP_CORRECTION\] /m.test(invoice.booking?.adminNote ?? ''),
       customerName: invoice.user?.name ?? 'Customer tidak tersedia',
       branchName: invoice.branch?.name ?? invoice.branchId,
       source: invoice.booking

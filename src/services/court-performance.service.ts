@@ -209,8 +209,15 @@ export async function getCourtPerformance(
               hours) /
             fullHours
         const allocation = isMembership && rate !== null ? rate * hours : 0
+        const manuallyPaid =
+          !isMembership &&
+          booking.invoice?.status === 'PAID' &&
+          /^\[MEMBERSHIP_CORRECTION\] /m.test(booking.adminNote ?? '')
         const complimentary =
-          !isMembership && booking.invoice?.status === 'PAID' && netCourt === 0
+          !isMembership &&
+          !manuallyPaid &&
+          booking.invoice?.status === 'PAID' &&
+          netCourt === 0
         const categoryId = isMembership
           ? `membership:${pack?.membershipId ?? 'unknown'}`
           : complimentary

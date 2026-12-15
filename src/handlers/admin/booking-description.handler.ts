@@ -11,7 +11,7 @@ import { BadRequestException, NotFoundException } from '@/exceptions'
 // Audit lines share adminNote with the editable description. Preserve their raw
 // representation, including old formats, so editing cannot erase booking history.
 const isHistory = (line: string) =>
-  /^\[(COURT_CHANGE|COURT_RESCHEDULE)\] /.test(line) ||
+  /^\[(COURT_CHANGE|COURT_RESCHEDULE|MEMBERSHIP_CORRECTION)\] /.test(line) ||
   /^\[[^\]]+\] Admin \S+ pindah lapangan: /.test(line)
 
 export const updateBookingDescriptionHandler = factory.createHandlers(
