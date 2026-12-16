@@ -514,7 +514,7 @@ it('separates discounted booking income without counting it again as cashier inc
 
 it('marks only the invoice whose membership was corrected', async () => {
   mocks.invoices.mockResolvedValue([
-    { ...invoice('corrected', 45000), booking: { id: 'a', cashierId: 'staff', adminNote: '[MEMBERSHIP_CORRECTION] {\"sessions\":1}' } },
+    { ...invoice('corrected', 45000), booking: { id: 'a', cashierId: 'staff', adminNote: '[MEMBERSHIP_CORRECTION] {"sessions":1}' } },
     { ...invoice('ordinary', 45000), booking: { id: 'b', cashierId: 'staff', adminNote: null } },
   ])
   const data = await getIncomeBySourceAnalytics(start, end)
