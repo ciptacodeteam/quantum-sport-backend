@@ -41,8 +41,12 @@ it('defaults to ten lightweight bookings and returns the total for pagination', 
     take: 10,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   })
-  for (const relation of ['coaches', 'ballboys', 'inventories'])
-    expect(query.include[relation]).toBeUndefined()
+  expect(query.include.coaches.select.price).toBe(true)
+  expect(query.include.ballboys.select.price).toBe(true)
+  expect(query.include.inventories.select).toEqual({
+    price: true,
+    quantity: true,
+  })
   expect(query.include.invoice.select.payment).toBeUndefined()
   expect(mocks.count).toHaveBeenCalledWith({ where: query.where })
 })

@@ -108,9 +108,22 @@ export async function getCourtBookingList(
             price: true,
             discountPrice: true,
             court: { select: { id: true, name: true, sport: true } },
-            slot: { select: { id: true, startAt: true, endAt: true } },
+            slot: {
+              select: { id: true, branchId: true, startAt: true, endAt: true },
+            },
           },
         },
+        coaches: {
+          select: {
+            price: true,
+            status: true,
+            courtSlotId: true,
+            slot: { select: { startAt: true, endAt: true } },
+            inHouseUsage: { select: { restoredAt: true } },
+          },
+        },
+        ballboys: { select: { price: true } },
+        inventories: { select: { price: true, quantity: true } },
         invoice: {
           select: { id: true, number: true, total: true, status: true },
         },
@@ -118,5 +131,32 @@ export async function getCourtBookingList(
     }),
     db.booking.count({ where }),
   ])
-  return { items, total, page: query.page, limit: query.limit }
+  const corrected = items.filter((item) =>
+    /^\[MEMBERSHIP_CORRECTION\] /m.test(item.adminNote ?? ''),
+  )
+  const rulesByBranch = new Map(
+    await Promise.all(
+      [...new Set(corrected.map((item) => item.branchId))].map(
+        async (branchId) =>
+          [branchId, await getTariffPeriods(undefined, branchId)] as const,
+      ),
+    ),
+  )
+  const pricedItems = items.map((item) => {
+    if (!/^\[MEMBERSHIP_CORRECTION\] /m.test(item.adminNote ?? '')) return item
+    const prices = correctedCourtPrices(
+      item,
+      rulesByBranch.get(item.branchId) ?? [],
+    )
+    return {
+      ...item,
+      details: item.details.map((detail) => ({
+        ...detail,
+        correctedPrice: prices.get(detail.slotId),
+      })),
+    }
+  })
+  return { items: pricedItems, total, page: query.page, limit: query.limit }
 }
+import { correctedCourtPrices } from './corrected-booking-pricing.service'
+import { getTariffPeriods } from './tariff-policy.service'

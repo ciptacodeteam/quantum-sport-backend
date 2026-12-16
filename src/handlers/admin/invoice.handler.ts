@@ -9,6 +9,8 @@ import { zValidator } from '@hono/zod-validator'
 import status from 'http-status'
 import { formatClubWallClock } from '@/lib/club-time'
 import { z } from 'zod'
+import { getTariffPeriods } from '@/services/tariff-policy.service'
+import { correctedCourtPrices } from '@/services/corrected-booking-pricing.service'
 
 const idSchema = z.object({ id: z.string() })
 type IdSchema = z.infer<typeof idSchema>
@@ -137,7 +139,9 @@ export const getInvoiceDetailAdminHandler = factory.createHandlers(
             },
             details: {
               include: {
-                court: { select: { id: true, name: true, image: true } },
+                court: {
+                  select: { id: true, name: true, image: true, sport: true },
+                },
                 slot: true,
               },
             },
@@ -192,6 +196,15 @@ export const getInvoiceDetailAdminHandler = factory.createHandlers(
       throw new NotFoundException('Invoice not found')
     }
 
+    const correctedPrices =
+      invoice.booking &&
+      /^\[MEMBERSHIP_CORRECTION\] /m.test(invoice.booking.adminNote ?? '')
+        ? correctedCourtPrices(
+            invoice.booking,
+            await getTariffPeriods(undefined, invoice.branchId),
+          )
+        : null
+
     const type = invoice.bookingId
       ? 'BOOKING'
       : invoice.classBookingId
@@ -226,6 +239,7 @@ export const getInvoiceDetailAdminHandler = factory.createHandlers(
           slot: invoiceScheduleSlot(d.slot),
           price: d.price,
           discountPrice: d.discountPrice,
+          correctedPrice: correctedPrices?.get(d.slotId),
           inHouseCovered: invoice.booking!.coaches.some(
             (c) =>
               c.courtSlotId === d.slotId &&
