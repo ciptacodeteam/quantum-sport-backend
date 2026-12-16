@@ -76,6 +76,6 @@ it('exports a readable Excel workbook using exactly the same report filters', as
     wb.Sheets.Definisi,
   )
   expect(definitions[0].Keterangan).toContain(
-    'Event dan Training Coach dikecualikan',
+    'Event gratis dan Training Coach dikecualikan',
   )
 })

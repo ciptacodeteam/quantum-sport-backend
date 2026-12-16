@@ -560,7 +560,7 @@ it('classifies a corrected membership as manually paid, not complimentary, witho
     booking({
       courtDiscountPrice: 0,
       totalPrice: 45000,
-      adminNote: '[MEMBERSHIP_CORRECTION] {\"sessions\":1}',
+      adminNote: '[MEMBERSHIP_CORRECTION] {"sessions":1}',
     }),
   ])
   const report = await getCourtPerformance('2026-10-01', '2026-10-01')
