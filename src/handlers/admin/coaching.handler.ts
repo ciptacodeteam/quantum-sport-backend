@@ -404,6 +404,7 @@ export const listCoachingBookingsHandler = factory.createHandlers(
               status: true,
               total: true,
               dueDate: true,
+              payment: { select: { method: { select: { name: true } } } },
             },
           },
         },
@@ -457,6 +458,7 @@ export const listCoachingBookingsHandler = factory.createHandlers(
               }
             : {}),
           cashier: item.booking.cashier,
+          holdExpiresAt: item.booking.holdExpiresAt,
           name: item.slot.staff?.name ?? '-',
           coachingGroupId:
             'coachingGroupId' in item ? item.coachingGroupId : null,
