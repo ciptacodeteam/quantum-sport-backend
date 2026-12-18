@@ -268,6 +268,11 @@ export const toggleCoachingSlotHandler = factory.createHandlers(
         throw new BadRequestException('Slot layanan tidak ditemukan.')
       await getCoachingPerson(tx, slot.staffId)
       await tx.$queryRaw`SELECT id FROM staff WHERE id = ${slot.staffId} FOR UPDATE`
+      const lockedSlot = await tx.slot.findFirst({
+        where: { id, staffId: slot.staffId },
+      })
+      if (!lockedSlot)
+        throw new BadRequestException('Slot layanan tidak ditemukan.')
       const occupied = await tx.slot.count({
         where: {
           id,
@@ -295,13 +300,24 @@ export const toggleCoachingSlotHandler = factory.createHandlers(
         throw new BadRequestException(
           'Slot yang dibooking tidak dapat diubah. Batalkan pemesanan layanan terlebih dahulu.',
         )
-      return tx.slot.update({ where: { id }, data: { isAvailable, price } })
+      const updated = await tx.slot.update({
+        where: { id },
+        data: { isAvailable, price },
+      })
+      return { updated, previousPrice: lockedSlot.price, staffId: slot.staffId }
     })
+    if (price !== undefined && result.previousPrice !== price) {
+      c.set('activityDetails', {
+        previousPrice: result.previousPrice,
+        newPrice: price,
+        staffId: result.staffId,
+      })
+    }
     return c.json(
       ok({
-        id: result.id,
-        isAvailable: result.isAvailable,
-        price: result.price,
+        id: result.updated.id,
+        isAvailable: result.updated.isAvailable,
+        price: result.updated.price,
       }),
     )
   },

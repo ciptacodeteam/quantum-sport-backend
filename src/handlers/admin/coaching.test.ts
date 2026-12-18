@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   coaches: vi.fn(),
   ballboys: vi.fn(),
+  activityDetails: vi.fn(),
 }))
 vi.mock('@/lib/create-app', () => ({
   factory: { createHandlers: (...handlers: unknown[]) => handlers },
@@ -15,7 +16,11 @@ vi.mock('@/lib/prisma', () => ({
     $transaction: (fn: any) =>
       fn({
         slot: {
-          findFirst: async () => ({ id: 'slot', staffId: 'ballboy' }),
+          findFirst: async () => ({
+            id: 'slot',
+            staffId: 'ballboy',
+            price: 45000,
+          }),
           count: mocks.occupied,
           update: mocks.update,
         },
@@ -42,6 +47,7 @@ const request = (body: Record<string, unknown>) =>
       valid: (type: string) => (type === 'param' ? { id: 'slot' } : body),
     },
     json: (body: unknown) => body,
+    set: mocks.activityDetails,
   })
 beforeEach(() => {
   vi.clearAllMocks()
@@ -59,6 +65,11 @@ it('updates an individual service price without toggling its availability', asyn
   expect(mocks.update).toHaveBeenCalledWith({
     where: { id: 'slot' },
     data: { price: 60000, isAvailable: undefined },
+  })
+  expect(mocks.activityDetails).toHaveBeenCalledWith('activityDetails', {
+    previousPrice: 45000,
+    newPrice: 60000,
+    staffId: 'ballboy',
   })
 })
 it('protects the price of an occupied slot after acquiring the staff lock', async () => {

@@ -238,6 +238,26 @@ model Staff {
   @@map("staff")
 }
 
+model ActivityLog {
+  id        String   @id @default(cuid())
+  branchId  String?
+  actorType String
+  actorId   String?
+  source    String
+  event     String
+  method    String?
+  path      String
+  target    String?
+  details   Json?
+  status    Int?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([branchId, createdAt])
+  @@index([actorType, actorId, createdAt])
+  @@map("activity_logs")
+}
+
 model AuthToken {
   id               String        @id @default(cuid())
   userId           String?
@@ -297,6 +317,7 @@ model Court {
   image       String?
   sport       CourtSport @default(PADEL)
   isActive    Boolean    @default(true)
+  isPublic    Boolean    @default(true)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @default(now()) @updatedAt
 

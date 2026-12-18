@@ -12,6 +12,7 @@ import { Hono } from 'hono'
 import { requestId } from 'hono/request-id'
 import { corsMiddlewareOptions } from './cors'
 import { logger } from './logger'
+import { activityMutationLogger } from './activity-log'
 import { createFactory } from 'hono/factory'
 
 export const createRouter = () => {
@@ -33,6 +34,7 @@ export default function createApp() {
   app.use(requestId())
   app.use(logger())
   app.use(globalAuthMiddleware)
+  app.use(activityMutationLogger)
   app.use(async (c, next) =>
     c.req.path.startsWith('/admin/') ? next() : branchMiddleware(c, next),
   )

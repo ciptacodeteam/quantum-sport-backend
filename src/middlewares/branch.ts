@@ -27,7 +27,9 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
         where: { id: requested, isActive: true },
       })
       if (!branch)
-        throw new BadRequestException('Cabang tidak aktif atau tidak ditemukan.')
+        throw new BadRequestException(
+          'Cabang tidak aktif atau tidak ditemukan.',
+        )
       c.set('branchId', branch.id)
       return withBranchContext(
         { branchId: branch.id, isAdmin: false, isSuperAdmin: false },
@@ -78,6 +80,7 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
         branchId,
         isAdmin: true,
         isSuperAdmin,
+        restrictPrivateCourts: !isSuperAdmin,
         membershipMode:
           path.startsWith('/admin/membership-transactions') ||
           path.startsWith('/admin/analytics')
@@ -114,7 +117,12 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
     throw new BadRequestException('Cabang tidak aktif atau tidak ditemukan.')
   c.set('branchId', branch.id)
   return withBranchContext(
-    { branchId: branch.id, isAdmin: false, isSuperAdmin: false },
+    {
+      branchId: branch.id,
+      isAdmin: false,
+      isSuperAdmin: false,
+      restrictPrivateCourts: true,
+    },
     next,
   )
 }

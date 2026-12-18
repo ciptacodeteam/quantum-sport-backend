@@ -24,6 +24,7 @@ export type AppVariables = {
   user: UserTokenPayload | null
   admin: AdminTokenPayload | null
   branchId: string | null
+  activityDetails?: { previousPrice: number; newPrice: number; staffId: string }
   logger: PinoLogger
 }
 

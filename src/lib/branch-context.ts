@@ -7,6 +7,7 @@ export type BranchContext = {
   membershipMode?: 'wallet' | 'sales'
   staffRole?: string
   staffId?: string
+  restrictPrivateCourts?: boolean
   // Newly created records can be referenced inside the same transaction before commit.
   created: Map<string, Set<string>>
 }

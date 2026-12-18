@@ -52,11 +52,48 @@ export function branchWhere(
   model: string,
   context: Pick<
     BranchContext,
-    'branchId' | 'isAdmin' | 'isSuperAdmin' | 'membershipMode'
+    | 'branchId'
+    | 'isAdmin'
+    | 'isSuperAdmin'
+    | 'membershipMode'
+    | 'restrictPrivateCourts'
   >,
 ): Args | null {
   const branchId = context.branchId
   if (!branchId) return null
+  if (context.restrictPrivateCourts && model === 'Court')
+    return { branchId, isPublic: true }
+  if (context.restrictPrivateCourts && model === 'Slot')
+    return {
+      branchId,
+      OR: [{ courtId: null }, { court: { is: { isPublic: true } } }],
+    }
+  if (context.restrictPrivateCourts && model === 'Booking')
+    return {
+      branchId,
+      NOT: [
+        { details: { some: { court: { is: { isPublic: false } } } } },
+        {
+          ballboys: {
+            some: { courtSlot: { is: { court: { is: { isPublic: false } } } } },
+          },
+        },
+        {
+          coaches: {
+            some: { courtSlot: { is: { court: { is: { isPublic: false } } } } },
+          },
+        },
+        {
+          serviceForBooking: {
+            is: { details: { some: { court: { is: { isPublic: false } } } } },
+          },
+        },
+      ],
+    }
+  if (context.restrictPrivateCourts && model === 'BookingDetail')
+    return { booking: { branchId }, court: { is: { isPublic: true } } }
+  if (context.restrictPrivateCourts && parents[model] === 'booking')
+    return { booking: branchWhere('Booking', context) }
   if (direct.has(model))
     return model === 'Staff' && context.isAdmin && !context.isSuperAdmin
       ? { branchId, role: { not: 'SUPER_ADMIN' } }
@@ -127,7 +164,8 @@ export function scopeRelations(
         Object.entries(nested.select).every(
           ([name, enabled]) =>
             enabled === false ||
-            (enabled === true && ['id', 'name', 'email', 'role'].includes(name)),
+            (enabled === true &&
+              ['id', 'name', 'email', 'role'].includes(name)),
         )
       )
         continue

@@ -61,6 +61,8 @@
     "db:staff-password-reset": "prisma db execute --schema prisma/schema.prisma --file prisma/staff-password-reset.sql",
     "db:coaching-groups": "prisma db execute --schema prisma/schema.prisma --file prisma/coaching-groups.sql",
     "db:rolling-service-schedule": "prisma db execute --schema prisma/schema.prisma --file prisma/rolling-service-schedule.sql",
+    "db:activity-logs": "prisma db execute --schema prisma/schema.prisma --file prisma/activity-logs.sql",
+    "db:court-visibility": "prisma db execute --schema prisma/schema.prisma --file prisma/court-visibility.sql",
     "db:admin-coaching-discounts": "prisma db execute --schema prisma/schema.prisma --file prisma/admin-coaching-discounts.sql",
     "db:offline-payment-methods": "prisma db execute --schema prisma/schema.prisma --file prisma/offline-payment-methods.sql",
     "db:inhouse-fixed-court-price": "prisma db execute --schema prisma/schema.prisma --file prisma/inhouse-fixed-court-price.sql",

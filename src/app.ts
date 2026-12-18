@@ -69,6 +69,7 @@ import notificationRoute from './routes/notification.route'
 import adminNotificationRoute from './routes/admin/notification.route'
 import creditCardRoute from './routes/credit-card.route'
 import adminPromoCodeRoute from './routes/admin/promo-code.route'
+import { activityPageRoute, adminActivityRoute } from './routes/activity.route'
 
 dayjs.locale('id')
 dayjs.extend(utc)
@@ -83,6 +84,7 @@ app.use('/storage/*', serveStatic({ root: './src' }))
 
 // ADD NEW ROUTES HERE
 const routes = [
+  activityPageRoute,
   branchRoute,
   homeRoute,
   healthRoute,
@@ -110,6 +112,7 @@ const routes = [
 
 // ADD NEW ADMIN ROUTES HERE
 const adminRoutes = [
+  adminActivityRoute,
   adminInHouseCoachingRoute,
   adminCoachingRoute,
   adminCoachingGroupRoute,
