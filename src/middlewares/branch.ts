@@ -48,6 +48,10 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
     })
     if (!staff?.isActive) throw new ForbiddenException('Akun staf tidak aktif.')
     const isSuperAdmin = staff.role === 'SUPER_ADMIN'
+    const scheduleView =
+      c.req.method === 'GET' &&
+      (path === '/admin/bookings/schedule' ||
+        (path === '/admin/courts' && c.req.query('view') === 'schedule'))
     // Cashiers can book private courts without gaining court management access.
     const cashierBooking =
       staff.role === 'CASHIER' &&
@@ -87,7 +91,7 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
         branchId,
         isAdmin: true,
         isSuperAdmin,
-        restrictPrivateCourts: !isSuperAdmin && !cashierBooking,
+        restrictPrivateCourts: !isSuperAdmin && !cashierBooking && !scheduleView,
         membershipMode:
           path.startsWith('/admin/membership-transactions') ||
           path.startsWith('/admin/analytics')

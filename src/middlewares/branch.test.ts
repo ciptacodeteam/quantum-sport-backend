@@ -47,6 +47,19 @@ beforeEach(() => {
   )
   mocks.branches.mockResolvedValue([{ id: 'cemara' }, { id: 's-parman' }])
 })
+it('shows all courts and bookings on the schedule while retaining branch and normal visibility restrictions', async () => {
+  for (const role of ['ADMIN', 'ADMIN_VIEWER']) {
+    mocks.staff.mockResolvedValue({ role, branchId: 'cemara', isActive: true })
+    for (const path of ['/admin/bookings/schedule', '/admin/courts?view=schedule']) {
+      expect(await (await app.request(path)).json()).toMatchObject({
+        branchId: 'cemara', restrictPrivateCourts: false,
+      })
+      expect((await app.request(path, { headers: { 'X-Branch-ID': 's-parman' } })).status).toBe(403)
+    }
+    expect(await (await app.request('/admin/courts')).json()).toMatchObject({ restrictPrivateCourts: true })
+    expect(await (await app.request('/admin/bookings/schedule', { method: 'POST' })).json()).toMatchObject({ restrictPrivateCourts: true })
+  }
+})
 it('keeps the only active branch when an old client omits the header', async () => {
   mocks.branches.mockResolvedValue([{ id: 'cemara' }])
   expect(await (await app.request('/courts')).json()).toMatchObject({
