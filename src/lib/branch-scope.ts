@@ -261,7 +261,14 @@ async function prepareData(
     if (field.relationFromFields?.length === 1) {
       const key = field.relationFromFields[0]
       const id = typeof data[key] === 'object' ? data[key]?.set : data[key]
-      if (id) await assertReference(db, field.type, { id }, context, checks)
+      // A super admin may record a booking in any selected branch using their own staff identity.
+      const ownSuperAdminCashier =
+        model === 'Booking' &&
+        key === 'cashierId' &&
+        context.isSuperAdmin &&
+        id === context.staffId
+      if (id && !ownSuperAdminCashier)
+        await assertReference(db, field.type, { id }, context, checks)
     }
     const nested = data[field.name]
     if (!nested || typeof nested !== 'object') continue

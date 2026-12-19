@@ -204,6 +204,73 @@ run('branch isolation against PostgreSQL', () => {
     )
     expect(invoice.branchId).toBe(b)
   })
+  it('allows a super admin assigned to another branch to record an offline booking', async () => {
+    const staffId = `${prefix}-cashier`
+    const methodId = `${prefix}-method`
+    await raw.staff.create({
+      data: {
+        id: staffId,
+        branchId: a,
+        name: staffId,
+        email: `${staffId}@example.invalid`,
+        password: 'test',
+        role: 'SUPER_ADMIN',
+      },
+    })
+    await raw.paymentMethod.create({
+      data: { id: methodId, name: methodId, isOffline: true },
+    })
+    try {
+      for (const context of [
+        {
+          branchId: b,
+          isAdmin: true,
+          isSuperAdmin: true,
+          staffId: 'another-admin',
+        },
+        { branchId: b, isAdmin: true, isSuperAdmin: false, staffId },
+      ]) {
+        await expect(
+          withBranchContext(context, () =>
+            db.booking.create({ data: { userId, cashierId: staffId } }),
+          ),
+        ).rejects.toThrow('tidak tersedia di cabang ini')
+      }
+      const result = await withBranchContext(
+        { branchId: b, isAdmin: true, isSuperAdmin: true, staffId },
+        () =>
+          db.$transaction(async (tx) => {
+            const booking = await tx.booking.create({
+              data: { userId, cashierId: staffId, status: 'CONFIRMED' },
+            })
+            const payment = await tx.payment.create({
+              data: { paymentMethodId: methodId, status: 'PAID', amount: 100 },
+            })
+            const invoice = await tx.invoice.create({
+              data: {
+                userId,
+                bookingId: booking.id,
+                paymentId: payment.id,
+                number: `${prefix}-paid`,
+                subtotal: 100,
+                total: 100,
+                status: 'PAID',
+                dueDate: date,
+              },
+            })
+            return { booking, invoice }
+          }),
+      )
+      expect(result.booking).toMatchObject({ branchId: b, cashierId: staffId })
+      expect(result.invoice.branchId).toBe(b)
+    } finally {
+      await raw.invoice.deleteMany({ where: { number: `${prefix}-paid` } })
+      await raw.booking.deleteMany({ where: { cashierId: staffId } })
+      await raw.payment.deleteMany({ where: { paymentMethodId: methodId } })
+      await raw.paymentMethod.delete({ where: { id: methodId } })
+      await raw.staff.delete({ where: { id: staffId } })
+    }
+  })
   it('shares the paid membership wallet across playing branches independent of legacy eligibility mappings', async () => {
     await asBranch(b, async () => {
       const eligible = await db.membershipUser.findFirst({
