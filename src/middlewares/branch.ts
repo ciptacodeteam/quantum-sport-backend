@@ -53,7 +53,8 @@ export const branchMiddleware: MiddlewareHandler = async (c, next) => {
       staff.role === 'CASHIER' &&
       !!staff.branchId &&
       (c.req.method === 'GET' ||
-        (c.req.method === 'POST' && /^\/admin\/checkout\/?$/.test(path)))
+        (c.req.method === 'POST' &&
+          /^\/admin\/(checkout|bookings\/internal)\/?$/.test(path)))
     // Banner content and coaching group catalogs are shared across locations.
     if (
       path === '/admin/banners' ||

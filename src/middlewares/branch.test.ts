@@ -198,6 +198,7 @@ it('lets cashiers see and book private courts only in their assigned branch', as
     ['/admin/courts', 'GET'],
     ['/admin/courts/slots', 'GET'],
     ['/admin/checkout', 'POST'],
+    ['/admin/bookings/internal', 'POST'],
     ['/admin/bookings', 'GET'],
   ]) {
     expect(await (await app.request(path, { method })).json()).toMatchObject({
@@ -207,6 +208,11 @@ it('lets cashiers see and book private courts only in their assigned branch', as
   expect((await app.request('/admin/checkout', {
     method: 'POST', headers: { 'X-Branch-ID': 's-parman' },
   })).status).toBe(403)
+  expect((await app.request('/admin/bookings/internal', {
+    method: 'POST', headers: { 'X-Branch-ID': 's-parman' },
+  })).status).toBe(403)
+  expect(await (await app.request('/admin/bookings/unrelated', { method: 'POST' })).json())
+    .toMatchObject({ restrictPrivateCourts: true })
   expect(await (await app.request('/admin/courts/id', { method: 'PUT' })).json())
     .toMatchObject({ restrictPrivateCourts: true })
 })
