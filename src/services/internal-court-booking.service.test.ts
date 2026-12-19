@@ -29,6 +29,7 @@ beforeEach(() => {
   mocks.slots.mockResolvedValue([
     {
       id: 'slot-1',
+      branchId: 's-parman',
       courtId: 'court-1',
       price: 250000,
       discountPrice: 200000,
@@ -60,6 +61,7 @@ it.each(['COACH_TRAINING', 'EVENT'] as const)(
     )
     expect(booking).toMatchObject({
       purpose,
+      branchId: 's-parman',
       activityName: 'Coach Andi',
       status: 'CONFIRMED',
       cashierId: 'cashier',
@@ -102,6 +104,21 @@ it('rejects slots outside this branch or unavailable slots', async () => {
   await expect(createInternalCourtBooking(input, 'cashier')).rejects.toThrow(
     'tidak tersedia',
   )
+  expect(mocks.claim).not.toHaveBeenCalled()
+  expect(mocks.create).not.toHaveBeenCalled()
+})
+
+it('refuses slots from different branches before locking or creating a booking', async () => {
+  mocks.slots.mockResolvedValue([
+    { id: 'slot-1', branchId: 's-parman' },
+    { id: 'slot-2', branchId: 'cemara' },
+  ])
+  await expect(
+    createInternalCourtBooking(
+      { ...input, courtSlots: ['slot-1', 'slot-2'] },
+      'cashier',
+    ),
+  ).rejects.toThrow('satu cabang')
   expect(mocks.claim).not.toHaveBeenCalled()
   expect(mocks.create).not.toHaveBeenCalled()
 })
@@ -191,6 +208,7 @@ it.each(['EVENT', 'COACH_TRAINING'] as const)(
       const hour = 6 + (index % 18)
       return {
         id: `slot-${day}-${court}-${hour}`,
+        branchId: 's-parman',
         courtId: `court-${court}`,
         price: 250000,
         discountPrice: 0,

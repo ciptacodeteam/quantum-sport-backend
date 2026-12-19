@@ -5,6 +5,7 @@ import { bookableCourtWhere } from '@/lib/court-branch-policy'
 import { courtBookingCutoff } from '@/lib/booking-time-policy'
 import { formatPhone } from '@/lib/utils'
 import { claimSlotsAtomically } from './slot-claim.service'
+import { branchContext } from '@/lib/branch-context'
 
 export const MAX_INTERNAL_COURT_BOOKING_SLOTS = 1000
 
@@ -55,6 +56,16 @@ export async function createInternalCourtBooking(
       throw new BadRequestException(
         'Slot lapangan tidak ditemukan atau sudah tidak tersedia.',
       )
+    const branchId = slots[0].branchId
+    const selectedBranch = branchContext.getStore()?.branchId
+    if (
+      !branchId ||
+      slots.some((slot) => slot.branchId !== branchId) ||
+      (selectedBranch && selectedBranch !== branchId)
+    )
+      throw new BadRequestException(
+        'Slot harus berasal dari satu cabang yang dipilih.',
+      )
     if (slots.some((slot) => slot.startAt <= cutoff))
       throw new BadRequestException(
         'Slot telah melewati batas pemesanan 30 menit.',
@@ -97,6 +108,7 @@ export async function createInternalCourtBooking(
     // Both booking and detail prices are zero, including in court reports.
     return tx.booking.create({
       data: {
+        branchId,
         userId,
         cashierId,
         purpose: input.purpose,
