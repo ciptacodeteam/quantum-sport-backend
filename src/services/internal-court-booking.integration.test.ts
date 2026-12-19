@@ -178,6 +178,16 @@ run('internal court bookings against local PostgreSQL', () => {
       ),
     )
     expect(rebooked.purpose).toBe('EVENT')
+    const event = await db.booking.findUniqueOrThrow({
+      where: { id: rebooked.id },
+      include: { details: { include: { slot: true, court: true } } },
+    })
+    expect(event.branchId).toBe(branchId)
+    expect(event.details[0]).toMatchObject({
+      courtId,
+      court: { id: courtId, branchId },
+      slot: { id: slotIds[1], courtId, branchId, isAvailable: false },
+    })
   })
 
   it('allows only one simultaneous booking of a slot', async () => {
