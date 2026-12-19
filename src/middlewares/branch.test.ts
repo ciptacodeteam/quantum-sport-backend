@@ -28,6 +28,7 @@ app.use('*', branchMiddleware)
 app.all('*', (c) =>
   c.json({
     branchId: c.get('branchId'),
+    restrictPrivateCourts: branchContext.getStore()?.restrictPrivateCourts,
     superAdmin: branchContext.getStore()?.isSuperAdmin ?? false,
     membershipMode: branchContext.getStore()?.membershipMode,
   }),
@@ -190,3 +191,22 @@ it.each([
     expect(mocks.branch).not.toHaveBeenCalled()
   },
 )
+
+it('lets cashiers see and book private courts only in their assigned branch', async () => {
+  mocks.staff.mockResolvedValue({ role: 'CASHIER', branchId: 'cemara', isActive: true })
+  for (const [path, method] of [
+    ['/admin/courts', 'GET'],
+    ['/admin/courts/slots', 'GET'],
+    ['/admin/checkout', 'POST'],
+    ['/admin/bookings', 'GET'],
+  ]) {
+    expect(await (await app.request(path, { method })).json()).toMatchObject({
+      branchId: 'cemara', superAdmin: false, restrictPrivateCourts: false,
+    })
+  }
+  expect((await app.request('/admin/checkout', {
+    method: 'POST', headers: { 'X-Branch-ID': 's-parman' },
+  })).status).toBe(403)
+  expect(await (await app.request('/admin/courts/id', { method: 'PUT' })).json())
+    .toMatchObject({ restrictPrivateCourts: true })
+})

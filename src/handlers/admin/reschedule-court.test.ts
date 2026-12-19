@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   updateBooking: vi.fn(),
 }))
 vi.mock('@/services/reschedule-charge.service', () => ({
-  recordRescheduleCharge: mocks.charge,
+  recordAdditionalCharge: mocks.charge,
 }))
 vi.mock('@/lib/create-app', () => ({
   factory: { createHandlers: (...handlers: unknown[]) => handlers },

@@ -4,7 +4,7 @@ import {
   managementCourtRate,
 } from '@/lib/management-pricing'
 import { readRescheduleCharge } from '@/lib/reschedule-charge'
-import { recordRescheduleCharge } from '@/services/reschedule-charge.service'
+import { recordAdditionalCharge } from '@/services/reschedule-charge.service'
 import {
   getCourtCoachBundleDiscount,
   getInHouseCourtHourlyPrice,
@@ -1239,7 +1239,7 @@ export const rescheduleCourtBookingHandler = factory.createHandlers(
             throw new BadRequestException(
               'Selisih biaya berubah. Muat ulang perhitungan sebelum melanjutkan.',
             )
-          const additionalInvoice = await recordRescheduleCharge(tx, charge, {
+          const additionalInvoice = await recordAdditionalCharge(tx, charge, {
             branchId: bookingDetail.booking.branchId,
             userId:
               bookingDetail.booking.userId ??

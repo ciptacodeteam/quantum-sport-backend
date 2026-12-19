@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   lock: vi.fn(),
   restore: vi.fn(),
 }))
+vi.mock('@/lib/utils', () => ({
+  generateInvoiceNumber: async () => 'INV-TEST',
+}))
 vi.mock('@/lib/prisma', () => ({
   db: {
     booking: { findFirst: async () => ({ userId: 'customer' }) },
@@ -18,7 +21,10 @@ vi.mock('./membership-renewal.service', () => ({
 vi.mock('./membership-booking.service', () => ({
   restoreMembershipSessionsForCancelledBooking: mocks.restore,
 }))
-import { convertMembershipToRegular } from './membership-to-regular.service'
+import {
+  recordCorrectionPayment,
+  convertMembershipToRegular,
+} from './membership-to-regular.service'
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.booking = {
@@ -92,4 +98,45 @@ it('keeps the original cashier when one is already recorded', async () => {
       data: expect.objectContaining({ cashierId: 'original-cashier' }),
     }),
   )
+})
+
+it('requires a correction and records a single backdated court receipt', async () => {
+  const paidAt = new Date('2026-12-03T04:00:00Z')
+  const pay = () =>
+    recordCorrectionPayment('booking', 'super', {
+      paidAt,
+      amount: 150000,
+      paymentMethodId: 'cash',
+    })
+  await expect(pay()).rejects.toThrow(/syarat/)
+  await convertMembershipToRegular('booking', 'super')
+  mocks.tx.payment = {
+    findUnique: vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: 'p' }),
+    create: vi.fn().mockResolvedValue({ id: 'p' }),
+  }
+  mocks.tx.paymentMethod = {
+    findFirst: async () => ({ id: 'cash', isActive: true, isOffline: true }),
+  }
+  mocks.tx.booking.create = vi.fn().mockResolvedValue({ id: 'child' })
+  mocks.tx.invoice = { create: vi.fn() }
+  await pay()
+  expect(mocks.tx.payment.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      externalRef: 'membership-correction:booking',
+      paidAt,
+      amount: 150000,
+    }),
+  })
+  expect(mocks.tx.invoice.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      bookingId: 'child',
+      paidAt,
+      total: 150000,
+    }),
+  })
+  await expect(pay()).rejects.toThrow(/sudah tercatat/)
+  expect(mocks.tx.invoice.create).toHaveBeenCalledTimes(1)
 })

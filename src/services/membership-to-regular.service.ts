@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@/exceptions'
 import { db } from '@/lib/prisma'
 import { clubNowAsWallDate } from '@/lib/club-time'
+import { recordAdditionalCharge } from './reschedule-charge.service'
 import { lockCustomerWallet } from './membership-renewal.service'
 import { restoreMembershipSessionsForCancelledBooking } from './membership-booking.service'
 
@@ -58,5 +59,52 @@ export async function convertMembershipToRegular(
       },
     })
     return { bookingId, restoredSessions: restored }
+  })
+}
+
+export async function recordCorrectionPayment(
+  bookingId: string,
+  actorId: string,
+  input: { amount: number; paidAt: Date; paymentMethodId: string },
+) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId} FOR UPDATE`
+    const booking = await tx.booking.findFirst({
+      where: { id: bookingId },
+      include: { invoice: true },
+    })
+    if (!booking) throw new NotFoundException('Booking tidak ditemukan.')
+    if (
+      booking.status !== 'CONFIRMED' ||
+      booking.purpose !== 'REGULAR' ||
+      booking.membershipUserId ||
+      booking.invoice?.status !== 'PAID' ||
+      !/^\[MEMBERSHIP_CORRECTION\] /m.test(booking.adminNote ?? '')
+    )
+      throw new BadRequestException(
+        'Booking tidak memenuhi syarat pembayaran koreksi.',
+      )
+    if (
+      await tx.payment.findUnique({
+        where: { externalRef: 'membership-correction:' + bookingId },
+      })
+    )
+      throw new BadRequestException('Pembayaran lapangan sudah tercatat.')
+    return recordAdditionalCharge(
+      tx,
+      {
+        source: 'MEMBERSHIP_CORRECTION',
+        courtBookingId: bookingId,
+        courtAmount: input.amount,
+        services: [],
+      },
+      {
+        branchId: booking.branchId,
+        userId: booking.userId,
+        actorId,
+        paymentMethodId: input.paymentMethodId,
+        paidAt: input.paidAt,
+      },
+    )
   })
 }

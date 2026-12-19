@@ -4,14 +4,22 @@ import { generateInvoiceNumber } from '@/lib/utils'
 import type { RescheduleCharge } from '@/lib/reschedule-charge'
 
 /** Record a new receipt; never change the amount or payment date of the original invoice. */
-export async function recordRescheduleCharge(
+export async function recordAdditionalCharge(
   tx: Prisma.TransactionClient,
-  charge: RescheduleCharge,
+  charge:
+    | RescheduleCharge
+    | {
+        source: 'MEMBERSHIP_CORRECTION'
+        courtBookingId: string
+        courtAmount: number
+        services: []
+      },
   input: {
     branchId: string
     userId: string | null
     actorId: string
     paymentMethodId?: string
+    paidAt?: Date
   },
 ) {
   const total =
@@ -20,7 +28,7 @@ export async function recordRescheduleCharge(
   if (!total) return null
   if (!input.userId || !input.paymentMethodId)
     throw new BadRequestException(
-      'Pilih metode pembayaran untuk menerima selisih reschedule.',
+      'Pilih metode pembayaran untuk pembayaran tambahan.',
     )
   await tx.$queryRaw`SELECT id FROM payment_methods WHERE id = ${input.paymentMethodId} FOR SHARE`
   const method = await tx.paymentMethod.findFirst({
@@ -47,10 +55,10 @@ export async function recordRescheduleCharge(
       )
     )
   )
-    throw new BadRequestException(
-      'Metode pembayaran selisih harus aktif dan offline.',
-    )
+    throw new BadRequestException('Metode pembayaran harus aktif dan offline.')
   const now = new Date()
+  const correction = charge.source === 'MEMBERSHIP_CORRECTION'
+  const paidAt = input.paidAt ?? now
   const booking = await tx.booking.create({
     data: {
       branchId: input.branchId,
@@ -61,7 +69,9 @@ export async function recordRescheduleCharge(
       totalPrice: total,
       courtNormalPrice: charge.courtAmount,
       courtDiscountPrice: charge.courtAmount,
-      adminNote: 'Tambahan biaya reschedule lapangan dan layanan.',
+      adminNote: correction
+        ? 'Pembayaran lapangan setelah koreksi membership.'
+        : 'Tambahan biaya reschedule lapangan dan layanan.',
     },
   })
   const payment = await tx.payment.create({
@@ -70,7 +80,10 @@ export async function recordRescheduleCharge(
       status: 'PAID',
       amount: total,
       fees: 0,
-      paidAt: now,
+      paidAt,
+      externalRef: correction
+        ? 'membership-correction:' + charge.courtBookingId
+        : undefined,
       meta: { ...charge, receivedBy: input.actorId, methodName: method.name },
     },
   })
@@ -85,7 +98,7 @@ export async function recordRescheduleCharge(
       total,
       processingFee: 0,
       status: 'PAID',
-      paidAt: now,
+      paidAt,
       issuedAt: now,
       dueDate: now,
     },

@@ -6,15 +6,15 @@ const customer = {
   isSuperAdmin: false,
   restrictPrivateCourts: true,
 }
-const cashier = { ...customer, isAdmin: true }
+const admin = { ...customer, isAdmin: true }
 const superAdmin = {
-  ...cashier,
+  ...admin,
   isSuperAdmin: true,
   restrictPrivateCourts: false,
 }
 
-it.each([customer, cashier])(
-  'filters private courts, slots and related bookings for non-super-admins',
+it.each([customer, admin])(
+  'filters private courts, slots and related bookings for customers and regular admins',
   (context) => {
     expect(branchWhere('Court', context)).toEqual({
       branchId: 'cemara',

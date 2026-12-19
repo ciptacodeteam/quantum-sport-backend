@@ -521,3 +521,14 @@ it('marks only the invoice whose membership was corrected', async () => {
   expect(data.transactions.map((row) => row.membershipCorrection)).toEqual([true, false])
   expect(data.summary.totalNetAmount).toBe(90000)
 })
+
+it('groups the manual court receipt with the original ballboy without double counting', async () => {
+  mocks.invoices.mockResolvedValue([
+    { ...invoice('original', 45000), booking: { id: 'root', cashierId: 'staff', totalPrice: 45000, ballboys: [{ price: 45000, slot: {} }] } },
+    { ...invoice('extra', 150000), booking: { id: 'child', serviceForBookingId: 'root', cashierId: 'staff' }, payment: { meta: { source: 'MEMBERSHIP_CORRECTION' } } },
+  ])
+  const data = await getIncomeBySourceAnalytics(start, end)
+  expect(data.transactions[1]).toMatchObject({ bookingId: 'root', correctionPayment: true })
+  expect(data.summary).toMatchObject({ totalNetAmount: 195000, cashierBookingIncome: 195000,
+    revenueBreakdown: { court: 150000, ballboy: 45000, other: 0 } })
+})

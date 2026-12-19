@@ -18,7 +18,11 @@ import {
 } from '@/handlers/admin/booking.handler'
 import { cancelBookingHandler } from '@/handlers/admin/booked-court.handler'
 import { createInternalCourtBookingHandler } from '@/handlers/admin/internal-court-booking.handler'
-import { convertMembershipToRegularHandler } from '@/handlers/admin/membership-to-regular.handler'
+import {
+  convertMembershipToRegularHandler,
+  correctionPaymentHandler,
+  correctionReceiptHandler,
+} from '@/handlers/admin/membership-to-regular.handler'
 import { updateBookingDescriptionHandler } from '@/handlers/admin/booking-description.handler'
 
 const adminBookingRoute = createRouter()
@@ -39,6 +43,8 @@ const adminBookingRoute = createRouter()
   )
   .get('/:id', ...getBookingTransactionDetailHandler)
   .post('/:id/membership-to-regular', ...convertMembershipToRegularHandler)
+  .get('/:id/correction-payment', ...correctionReceiptHandler)
+  .post('/:id/correction-payment', ...correctionPaymentHandler)
   .put('/:id/description', ...updateBookingDescriptionHandler)
   .put('/:id/approve', ...approveBookingTransactionHandler)
   .put('/:id/cancel', requireAnyAdminRole(['ADMIN']), ...cancelBookingHandler)

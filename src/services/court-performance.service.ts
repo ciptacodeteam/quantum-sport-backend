@@ -12,6 +12,10 @@ import type { Prisma } from '@prisma/client'
 const bookingInclude = {
   user: { select: { name: true } },
   invoice: true,
+  serviceBookings: {
+    where: { status: 'CONFIRMED', invoice: { status: 'PAID', payment: { externalRef: { startsWith: 'membership-correction:' } } } },
+    select: { totalPrice: true },
+  },
   membershipUser: { include: { membership: true, invoice: true } },
   recurringOccurrences: { select: { id: true } },
   details: { include: { slot: { include: { court: true } } } },
@@ -164,7 +168,7 @@ export async function getCourtPerformance(
         (sum, d) => sum + Math.max(0, d.discountPrice || d.price),
         0,
       )
-      const netCourt = courtPayment(booking)
+      const netCourt = courtPayment(booking) + (booking.serviceBookings?.[0]?.totalPrice ?? 0)
       return booking.details.flatMap((detail) => {
         const slot = detail.slot,
           court = slot.court

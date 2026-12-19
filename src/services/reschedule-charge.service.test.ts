@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/lib/utils', () => ({
   generateInvoiceNumber: vi.fn().mockResolvedValue('INV-RESCHEDULE'),
 }))
-import { recordRescheduleCharge } from './reschedule-charge.service'
+import { recordAdditionalCharge } from './reschedule-charge.service'
 import {
   readRescheduleCharge,
   type RescheduleCharge,
@@ -34,7 +34,7 @@ beforeEach(() => {
   }
 })
 it('records the increase in a new paid receipt linked to the original booking without modifying old receipts', async () => {
-  await recordRescheduleCharge(tx, charge, {
+  await recordAdditionalCharge(tx, charge, {
     branchId: 'cemara',
     userId: 'customer',
     actorId: 'cashier',
@@ -65,7 +65,7 @@ it('records the increase in a new paid receipt linked to the original booking wi
 })
 it('creates no payment or invoice for a cheaper or equal destination', async () => {
   expect(
-    await recordRescheduleCharge(
+    await recordAdditionalCharge(
       tx,
       { ...charge, courtAmount: 0 },
       { branchId: 'cemara', userId: 'customer', actorId: 'cashier' },
@@ -78,7 +78,7 @@ it.each([{}, { paymentMethodId: 'cash' }])(
   'requires a customer and an explicit payment method before charging',
   async (patch) => {
     await expect(
-      recordRescheduleCharge(tx, charge, {
+      recordAdditionalCharge(tx, charge, {
         branchId: 'cemara',
         userId: null,
         actorId: 'cashier',
@@ -96,7 +96,7 @@ it('rejects inactive or online payment methods without recording money', async (
     channel: 'SNAP',
   })
   await expect(
-    recordRescheduleCharge(tx, charge, {
+    recordAdditionalCharge(tx, charge, {
       branchId: 'cemara',
       userId: 'customer',
       actorId: 'cashier',

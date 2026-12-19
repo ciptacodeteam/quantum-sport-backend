@@ -578,3 +578,12 @@ it('continues to classify zero-priced regular bookings as complimentary', async 
   const report = await getCourtPerformance('2026-10-01', '2026-10-01')
   expect(report.rows[0].categoryId).toBe('complimentary')
 })
+
+it('allocates the additional receipt to the corrected court excluding the original ballboy', async () => {
+  mocks.bookings.mockResolvedValue([{
+    ...booking({ courtDiscountPrice: 0, totalPrice: 45000, adminNote: '[MEMBERSHIP_CORRECTION] {}' }),
+    serviceBookings: [{ totalPrice: 150000 }],
+  }])
+  const report = await getCourtPerformance('2026-10-01', '2026-10-01')
+  expect(report.rows[0].revenue).toBe(150000)
+})

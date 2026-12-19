@@ -198,6 +198,8 @@ function incomeBreakdown(invoice: any) {
   const result = { court: 0, coach: 0, ballboy: 0, other: 0 }
   const booking = invoice.booking
   const charge = readRescheduleCharge(invoice.payment?.meta)
+  if (invoice.payment?.meta?.source === 'MEMBERSHIP_CORRECTION')
+    return { ...result, court: netAmount }
   if (charge && netAmount > 0) {
     result.court = charge.courtAmount
     for (const line of charge.services)
@@ -538,6 +540,7 @@ export async function getIncomeBySourceAnalytics(
       ...incomeRevenue(invoice),
       revenueBreakdown: incomeBreakdown(invoice),
       reschedule: lastRescheduleAudit(invoice.booking?.adminNote),
+      correctionPayment: invoice.payment?.meta?.source === 'MEMBERSHIP_CORRECTION',
       membershipCorrection: /^\[MEMBERSHIP_CORRECTION\] /m.test(invoice.booking?.adminNote ?? ''),
       customerName: invoice.user?.name ?? 'Customer tidak tersedia',
       branchName: invoice.branch?.name ?? invoice.branchId,
