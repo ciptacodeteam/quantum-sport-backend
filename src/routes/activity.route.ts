@@ -19,6 +19,7 @@ const pageSchema = z
   .strict()
 const listSchema = z
   .object({
+    limit: z.coerce.number().int().min(1).max(50).default(50),
     page: z.coerce.number().int().min(1).max(100000).default(1),
     source: z.enum(['ADMIN', 'WEB', 'SYSTEM']).optional(),
     event: z.enum(['ACTION', 'PAGE_VIEW', 'CLICK']).optional(),
@@ -79,7 +80,7 @@ export const adminActivityRoute = createRouter()
     requireAdmin,
     zValidator('query', listSchema),
     async (c) => {
-      const { page, source, event } = c.req.valid('query')
+      const { page, limit, source, event } = c.req.valid('query')
       const branchId = c.get('branchId')
       const where = {
         ...(branchId ? { branchId } : {}),
@@ -90,8 +91,8 @@ export const adminActivityRoute = createRouter()
         db.activityLog.findMany({
           where,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          skip: (page - 1) * 50,
-          take: 50,
+          skip: (page - 1) * limit,
+          take: limit,
         }),
         db.activityLog.count({ where }),
       ])
@@ -127,7 +128,7 @@ export const adminActivityRoute = createRouter()
           })),
           total,
           page,
-          limit: 50,
+          limit,
         }),
       )
     },

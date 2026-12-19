@@ -23,3 +23,15 @@ it('limits the central log to admins', async () => {
   expect((await app('ADMIN').request('/activity-logs')).status).toBe(200)
   expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { branchId: 'cemara' } }))
 })
+
+it('paginates filtered activities with the requested page size', async () => {
+  const server = app('ADMIN')
+  const response = await server.request('/activity-logs?page=3&limit=20&source=WEB&event=CLICK')
+  expect(await response.json()).toMatchObject({ data: { page: 3, limit: 20 } })
+  expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { branchId: 'cemara', source: 'WEB', event: 'CLICK' },
+    skip: 40,
+    take: 20,
+  }))
+  expect((await server.request('/activity-logs?limit=51')).status).toBe(400)
+})
