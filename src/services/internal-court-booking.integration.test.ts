@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { db } from '@/lib/prisma'
 import { createRouter } from '@/lib/create-app'
 import { withBranchContext } from '@/lib/branch-context'
@@ -220,5 +221,55 @@ run('internal court bookings against local PostgreSQL', () => {
       (await db.slot.findUniqueOrThrow({ where: { id: slotIds[0] } }))
         .isAvailable,
     ).toBe(true)
+  })
+  it('previews and repairs a misplaced event without unlocking its slot', async () => {
+    const event = await asBranch(() =>
+      createInternalCourtBooking(
+        { ...input(slotIds[0]), purpose: 'EVENT' },
+        staffId,
+      ),
+    )
+    await db.booking.update({
+      where: { id: event.id },
+      data: { branchId: otherBranch },
+    })
+    const runRepair = (target: string, ...args: string[]) =>
+      execFileSync(
+        'bun',
+        [
+          'scripts/repair-internal-booking-branch.ts',
+          `--target-branch=${target}`,
+          event.id,
+          ...args,
+        ],
+        { encoding: 'utf8', env: process.env, stdio: 'pipe' },
+      )
+    expect(() => runRepair(otherBranch, '--apply')).toThrow()
+    expect(JSON.parse(runRepair(branchId))).toMatchObject({
+      fromBranch: otherBranch,
+      toBranch: branchId,
+      applied: false,
+    })
+    expect(
+      (await db.booking.findUniqueOrThrow({ where: { id: event.id } }))
+        .branchId,
+    ).toBe(otherBranch)
+    expect(JSON.parse(runRepair(branchId, '--apply'))).toMatchObject({
+      fromBranch: otherBranch,
+      toBranch: branchId,
+      applied: true,
+    })
+    expect(
+      (await db.slot.findUniqueOrThrow({ where: { id: slotIds[0] } }))
+        .isAvailable,
+    ).toBe(false)
+    const cancel = await asBranch(() =>
+      app.request(`/${event.id}/cancel`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Test' }),
+      }),
+    )
+    expect(cancel.status, await cancel.clone().text()).toBe(200)
   })
 })
