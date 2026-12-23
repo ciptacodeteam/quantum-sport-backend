@@ -121,7 +121,7 @@ export const getInvoiceDetailAdminHandler = factory.createHandlers(
             image: true,
           },
         },
-        payment: true,
+        payment: { include: { method: { select: { name: true } } } },
         booking: {
           select: {
             id: true,

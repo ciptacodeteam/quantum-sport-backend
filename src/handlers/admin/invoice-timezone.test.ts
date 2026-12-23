@@ -56,6 +56,15 @@ it('selects and returns the booking description for admin transaction details', 
   expect(body.data.booking.adminNote).toBe('Latihan bersama tim\nPeserta 4 orang')
 })
 
+it('includes the payment method in invoice details', async () => {
+  const invoice = await mocks.find()
+  invoice.payment = { method: { name: 'BCA EDC QRIS' } }
+  mocks.find.mockResolvedValue(invoice)
+  const body = (await (await app.request('/invoices/invoice')).json()) as any
+  expect(mocks.find.mock.lastCall?.[0].include.payment.include.method.select.name).toBe(true)
+  expect(body.data.payment.method.name).toBe('BCA EDC QRIS')
+})
+
 it.each(['UTC', 'Asia/Jakarta'])(
   'serializes all invoice slot times like the schedule on a %s host',
   async (timezone) => {
