@@ -9,6 +9,7 @@ const slot = (id: string, day = '2026-11-02') => ({
   isAvailable: true,
   scheduleClosed: false,
   price: 100000,
+  additionalHourPrice: null,
   bookingCoaches: [] as { id: string }[],
   bookingBallboys: [] as { id: string }[],
 })
@@ -30,6 +31,7 @@ beforeEach(() => {
   tx = {
     slot: {
       findMany: vi.fn(),
+      groupBy: vi.fn(),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi
         .fn()
@@ -38,13 +40,12 @@ beforeEach(() => {
   }
 })
 it('creates matching court hours once, then extends when another court date enters the window', async () => {
-  tx.slot.findMany
-    .mockResolvedValueOnce([slot('court')])
-    .mockResolvedValueOnce([])
+  tx.slot.groupBy.mockResolvedValueOnce([slot('court')])
+  tx.slot.findMany.mockResolvedValueOnce([])
   expect(await reconcileRollingServiceSchedule(tx, staff, now)).toMatchObject({
     created: 1,
   })
-  expect(tx.slot.findMany.mock.calls[0][0].where).toMatchObject({
+  expect(tx.slot.groupBy.mock.calls[0][0].where).toMatchObject({
     branchId: 'cemara',
     type: 'COURT',
     AND: expect.arrayContaining([
@@ -58,16 +59,17 @@ it('creates matching court hours once, then extends when another court date ente
     ]),
   })
   tx.slot.createMany.mockClear()
-  tx.slot.findMany
-    .mockResolvedValueOnce([slot('court')])
-    .mockResolvedValueOnce([slot('old')])
+  tx.slot.groupBy.mockResolvedValueOnce([slot('court')])
+  tx.slot.findMany.mockResolvedValueOnce([slot('old')])
   expect(await reconcileRollingServiceSchedule(tx, staff, now)).toMatchObject({
     created: 0,
   })
   expect(tx.slot.createMany).not.toHaveBeenCalled()
-  tx.slot.findMany
-    .mockResolvedValueOnce([slot('court'), slot('next', '2026-11-09')])
-    .mockResolvedValueOnce([slot('old')])
+  tx.slot.groupBy.mockResolvedValueOnce([
+    slot('court'),
+    slot('next', '2026-11-09'),
+  ])
+  tx.slot.findMany.mockResolvedValueOnce([slot('old')])
   expect(await reconcileRollingServiceSchedule(tx, staff, now)).toMatchObject({
     created: 1,
   })
@@ -90,13 +92,12 @@ it('preserves booked slots and manual closures while repricing only open matchin
     bookingCoaches: [{ id: 'booking' }],
   }
   const manual = { ...slot('manual', '2026-11-16'), isAvailable: false }
-  tx.slot.findMany
-    .mockResolvedValueOnce([
-      slot('court'),
-      slot('court-2', '2026-11-09'),
-      slot('court-3', '2026-11-16'),
-    ])
-    .mockResolvedValueOnce([slot('open'), booked, manual])
+  tx.slot.groupBy.mockResolvedValueOnce([
+    slot('court'),
+    slot('court-2', '2026-11-09'),
+    slot('court-3', '2026-11-16'),
+  ])
+  tx.slot.findMany.mockResolvedValueOnce([slot('open'), booked, manual])
   expect(await reconcileRollingServiceSchedule(tx, staff, now, true)).toEqual({
     created: 0,
     updated: 1,
@@ -118,15 +119,14 @@ it('preserves booked slots and manual closures while repricing only open matchin
   ).toBe(false)
 })
 it('closes unbooked slots outside the court window and allows ballboys to follow either court sport', async () => {
-  tx.slot.findMany
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([slot('outside')])
+  tx.slot.groupBy.mockResolvedValueOnce([])
+  tx.slot.findMany.mockResolvedValueOnce([slot('outside')])
   await reconcileRollingServiceSchedule(
     tx,
     { ...staff, role: 'BALLBOY', coachType: null },
     now,
   )
-  expect(tx.slot.findMany.mock.calls[0][0].where.AND[1].court.sport).toEqual({
+  expect(tx.slot.groupBy.mock.calls[0][0].where.AND[1].court.sport).toEqual({
     in: ['PADEL', 'TENNIS'],
   })
   expect(tx.slot.updateMany).toHaveBeenCalledWith({
@@ -144,9 +144,11 @@ it('copies first and additional hour tariffs to open slots and newly generated c
       additionalHourPrice: 100000,
     },
   }
-  tx.slot.findMany
-    .mockResolvedValueOnce([slot('court'), slot('next', '2026-11-09')])
-    .mockResolvedValueOnce([slot('open')])
+  tx.slot.groupBy.mockResolvedValueOnce([
+    slot('court'),
+    slot('next', '2026-11-09'),
+  ])
+  tx.slot.findMany.mockResolvedValueOnce([slot('open')])
   await reconcileRollingServiceSchedule(tx, updated, now, true)
   expect(tx.slot.updateMany).toHaveBeenCalledWith({
     where: { id: { in: ['open'] }, isAvailable: true },
@@ -159,4 +161,17 @@ it('copies first and additional hour tariffs to open slots and newly generated c
       ],
     }),
   )
+})
+
+it('does not rewrite slots when their schedule and prices are unchanged', async () => {
+  tx.slot.groupBy.mockResolvedValueOnce([slot('court')])
+  tx.slot.findMany.mockResolvedValueOnce([{ ...slot('open'), price: 200000 }])
+  expect(
+    await reconcileRollingServiceSchedule(tx, staff, now, true),
+  ).toMatchObject({
+    created: 0,
+    updated: 0,
+  })
+  expect(tx.slot.updateMany).not.toHaveBeenCalled()
+  expect(tx.slot.createMany).not.toHaveBeenCalled()
 })

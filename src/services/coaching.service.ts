@@ -5,7 +5,10 @@ import {
   linkedCoachSessionPrices,
 } from './coach-session-pricing.service'
 import { ensureRollingCourtSchedules } from './rolling-court-schedule.service'
-import { reconcileRollingServiceSchedule } from './rolling-service-schedule.service'
+import {
+  ensureRollingServiceSchedules,
+  reconcileRollingServiceSchedule,
+} from './rolling-service-schedule.service'
 import { rollingCoachingScheduleSchema } from '@/lib/coaching-policy'
 import { clubWallDateString, clubNowAsWallDate } from '@/lib/club-time'
 import { bookingWindowEnd } from '@/lib/rolling-booking-window'
@@ -147,8 +150,14 @@ export async function coachingSchedule(
   to?: string,
 ) {
   const person = await getCoachingPerson(db, staffId)
-  if (person.rollingServiceSchedule || !from || !to)
-    await ensureRollingCourtSchedules()
+  if (person.rollingServiceSchedule || !from || !to) {
+    const now = new Date()
+    await ensureRollingCourtSchedules(undefined, now, {
+      includeServices: false,
+    })
+    if (person.rollingServiceSchedule)
+      await ensureRollingServiceSchedules(now, undefined, staffId)
+  }
   from ??= clubWallDateString(clubNowAsWallDate())
   to ??= clubWallDateString(bookingWindowEnd(12))
   const slots = await db.slot.findMany({
@@ -628,7 +637,7 @@ export async function saveRollingCoachingSchedule(
 ) {
   const config = rollingCoachingScheduleSchema.parse(input)
   await getCoachingPerson(db, staffId)
-  await ensureRollingCourtSchedules(undefined, now)
+  await ensureRollingCourtSchedules(undefined, now, { includeServices: false })
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId} FOR UPDATE`
     await getCoachingPerson(tx, staffId)

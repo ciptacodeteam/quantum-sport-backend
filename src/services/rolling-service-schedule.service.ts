@@ -17,7 +17,8 @@ export async function reconcileRollingServiceSchedule(
   const config = rollingCoachingScheduleSchema.parse(
     staff.rollingServiceSchedule,
   )
-  const courts = await tx.slot.findMany({
+  const courts = await tx.slot.groupBy({
+    by: ['startAt', 'endAt'],
     where: {
       branchId: staff.branchId,
       type: 'COURT',
@@ -36,7 +37,6 @@ export async function reconcileRollingServiceSchedule(
         },
       ],
     },
-    select: { startAt: true, endAt: true },
   })
   const proposed = buildRollingCoachingSlots(config, courts, now)
   const existing = await tx.slot.findMany({
@@ -64,7 +64,7 @@ export async function reconcileRollingServiceSchedule(
   const protectedSlot = (s: (typeof existing)[number]) =>
     s.bookingCoaches.length > 0 || s.bookingBallboys.length > 0
   const close = existing.filter(
-    (s) => !protectedSlot(s) && !desired.has(rangeKey(s)),
+    (s) => !s.scheduleClosed && !protectedSlot(s) && !desired.has(rangeKey(s)),
   )
   if (close.length)
     await tx.slot.updateMany({
@@ -74,19 +74,26 @@ export async function reconcileRollingServiceSchedule(
   const reopen = existing.filter(
     (s) => !protectedSlot(s) && desired.has(rangeKey(s)),
   )
-  if (reopen.length)
+  const closedToReopen = reopen.filter((s) => s.scheduleClosed)
+  if (closedToReopen.length)
     await tx.slot.updateMany({
-      where: { id: { in: reopen.map((s) => s.id) } },
+      where: { id: { in: closedToReopen.map((s) => s.id) } },
       data: { scheduleClosed: false },
     })
-  const priceable = reopen.filter((s) => s.isAvailable)
+  const additionalHourPrice =
+    staff.role === 'COACH' ? (config.additionalHourPrice ?? null) : null
+  const priceable = reopen.filter(
+    (s) =>
+      s.isAvailable &&
+      (s.price !== config.price ||
+        s.additionalHourPrice !== additionalHourPrice),
+  )
   if (reprice && priceable.length)
     await tx.slot.updateMany({
       where: { id: { in: priceable.map((s) => s.id) }, isAvailable: true },
       data: {
         price: config.price,
-        additionalHourPrice:
-          staff.role === 'COACH' ? (config.additionalHourPrice ?? null) : null,
+        additionalHourPrice,
       },
     })
   const ordered = [...existing].sort((a, b) => +a.startAt - +b.startAt)
@@ -125,10 +132,12 @@ export async function reconcileRollingServiceSchedule(
 export async function ensureRollingServiceSchedules(
   now = new Date(),
   role?: 'COACH' | 'BALLBOY',
+  staffId?: string,
 ) {
   const staff = await db.staff.findMany({
     where: {
       isActive: true,
+      ...(staffId ? { id: staffId } : {}),
       role: role ?? { in: ['COACH', 'BALLBOY'] },
       rollingServiceSchedule: { not: Prisma.AnyNull },
     },
