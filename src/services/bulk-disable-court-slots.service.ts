@@ -1,5 +1,5 @@
 import { BookingStatus, SlotType } from '@prisma/client'
-import dayjs from '@/lib/club-time'
+import { clubWallDayStart, clubWallNextDayStart, clubWallTime } from '@/lib/club-time'
 import { db } from '@/lib/prisma'
 import type { BulkDisableCourtSlotsSchema } from '@/lib/validation'
 
@@ -17,14 +17,14 @@ export async function bulkDisableCourtSlots({
         courtId,
         type: SlotType.COURT,
         startAt: {
-          gte: dayjs(fromDate).startOf('day').toDate(),
-          lte: dayjs(toDate).endOf('day').toDate(),
+          gte: clubWallDayStart(fromDate),
+          lt: clubWallNextDayStart(toDate),
         },
       },
       select: { id: true, startAt: true },
     })
     const matched = slots.filter((slot) => {
-      const start = dayjs(slot.startAt)
+      const start = clubWallTime(slot.startAt)
       const day = start.day() || 7
       return (
         days.includes(day) &&
